@@ -447,16 +447,30 @@ export class CommercialDashboardController implements OnInit {
     const cutoffMonth = Number(cutoff.slice(5, 7));
     const visibleMonths = year === cutoffYear ? MONTHS.slice(0, cutoffMonth) : MONTHS;
     const selectedStores = new Set(this.ticketChartSelectedStores());
-    const ids = new Set(this.ticketChartStores()
-      .filter(store => !selectedStores.size || selectedStores.has(store.storeId))
-      .map(store => store.storeId));
+    const stores = this.ticketChartStores()
+      .filter(store => !selectedStores.size || selectedStores.has(store.storeId));
+    const recordedRows = this.recordedTrafficRows().filter(row => row.date <= cutoff);
+    const trafficByStore = new Map(stores.map(store => [store.storeId,
+      trafficMonthsForStores(recordedRows, year, new Map([[store.storeId, store]]))]));
     return visibleMonths.map((label, index) => {
-      const rows = this.indexedRows(this.monthlyStoreIndex, [year * 100 + index + 1], ids);
+      const month = index + 1;
+      const period = year * 100 + month;
+      const activeStores = stores.filter(store => this.storeOverlapsPeriod(store, period, period));
+      const ids = new Set(activeStores.map(store => store.storeId));
+      const rows = this.indexedRows(this.monthlyStoreIndex, [period], ids);
       const transactions = sum(rows, 'transactions');
-      const traffic = sum(rows, 'traffic');
-      const metadata = this.data()?.metadata;
-      const through = `${year}-${String(index + 1).padStart(2, '0')}-${new Date(year, index + 1, 0).getDate()}`;
-      return { label, transactions, traffic, conversion: traffic > 0 && (!metadata || `${year}-${String(index + 1).padStart(2, '0')}-01` <= metadata.salesCutoff && conversionComparable(metadata.salesCutoff, metadata.trafficCutoff, through)) ? transactions / traffic : null };
+      const recorded = activeStores.map(store => trafficByStore.get(store.storeId)?.get(month));
+      const traffic = recorded.length && recorded.every(row => row != null)
+        ? recorded.reduce((total, row) => total + (row?.traffic ?? 0), 0) : null;
+      const monthEnd = `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()}`;
+      const salesThrough = cutoff < monthEnd ? cutoff : monthEnd;
+      const complete = recorded.length > 0 && recorded.every((row, position) => {
+        const closingDate = activeStores[position].closingDate;
+        return row?.through === (closingDate && closingDate < salesThrough ? closingDate : salesThrough);
+      });
+      const conversion = traffic != null && traffic > 0 && complete
+        ? transactions / traffic : null;
+      return { label, transactions, traffic, conversion };
     });
   });
   readonly conversionChartHasData = computed(() => this.conversionMonthlyRows().some(row => row.conversion !== null));
