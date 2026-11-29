@@ -20,8 +20,8 @@ from maestros import (
     sql_literal,
 )
 
-from project_paths import PROJECT_ROOT, WORK_TEMP_DIR
-BASE_DIR = PROJECT_ROOT
+from project_paths import DATA_ROOT, WORK_TEMP_DIR
+BASE_DIR = DATA_ROOT
 CAPA2_DIR = BASE_DIR / "capa2"
 SALIDA = CAPA2_DIR / "DimFecha.parquet"
 TEMP = WORK_TEMP_DIR / "DimFecha_temporal.parquet"
