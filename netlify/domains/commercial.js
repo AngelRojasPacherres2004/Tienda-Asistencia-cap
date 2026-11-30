@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { storeTransferOpportunities } from '../lib/store-transfers.js';
 export function createCommercialDomain({ supabase, commercialAccess, dbError, httpError, readAllResult, fetchAllReportPages, normalizeGoalRubro, aggregateCommercialGoalTotals, bodyOf, cleanText, validCommercialPartPath, gunzipSync }) {
   // La tabla conserva franjas horarias; varios usuarios pueden pedir el mismo
@@ -421,8 +422,44 @@ export function createCommercialDomain({ supabase, commercialAccess, dbError, ht
     };
   }
 
-  async function commercialStoreTransfers(sessionUser) {
+  async function commercialStoreTransfers(sessionUser, sizeMatrix = false) {
     const access = await currentCommercialAccess(sessionUser);
+    if (sizeMatrix) {
+      let payload;
+      if (process.env.CONTEXT === 'dev') {
+        try {
+          payload = JSON.parse(await readFile(new URL('../../dashboard-data/dashboard-transfer-sizes.json', import.meta.url), 'utf8'));
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+      if (!payload) {
+        const release = await publishedCommercialRelease();
+        const name = 'dashboard-transfer-sizes.json';
+        const allAccess = { scopeType: 'all' };
+        const files = await commercialFileRows(release.id, allAccess, name);
+        const parts = files[0]?.parts || [];
+        if (!parts.length) throw httpError('Falta el detalle por talla en esta publicacion. Debe generarse desde el stock y las ventas originales.', 409);
+        if (!parts.every(part => validCommercialPartPath(part.path, allAccess, name))) throw httpError('Detalle de tallas invalido.', 503);
+        const chunks = await Promise.all(parts.map(async part => {
+          const result = await supabase.storage.from('dashboard-data').download(part.path);
+          if (result.error || !result.data) throw httpError('No se pudo cargar el detalle por talla.', 503);
+          return Buffer.from(await result.data.arrayBuffer());
+        }));
+        const bytes = Buffer.concat(chunks);
+        payload = JSON.parse((parts.every(part => part.encoding === 'gzip') ? gunzipSync(bytes) : bytes).toString('utf8'));
+      }
+      if (payload.metadata?.grain !== 'series-size-store' || !Array.isArray(payload.rows)) throw httpError('La matriz requiere cantidades separadas por serie, talla y tienda.', 503);
+      const stores = (process.env.CONTEXT === 'dev' && payload.stores ? payload.stores : (await commercialCompanyRanking(sessionUser)).stores)
+        .filter(store => store.isStore);
+      const ids = new Set(stores.map(store => store.storeId));
+      const sourceStoreIds = access.storeIds.filter(id => ids.has(id));
+      const allowed = new Set(sourceStoreIds);
+      const related = new Set(payload.rows.filter(row => allowed.has(row.storeId)).map(row => JSON.stringify([row.serie, row.size])));
+      return { metadata: payload.metadata,
+        rows: payload.rows.filter(row => ids.has(row.storeId) && related.has(JSON.stringify([row.serie, row.size]))),
+        stores, sourceStoreIds };
+    }
     const release = await publishedCommercialRelease();
     const allAccess = { scopeType: 'all' };
     // El archivo de candidatos de 30 días puede excluir rutas válidas a 90 días.

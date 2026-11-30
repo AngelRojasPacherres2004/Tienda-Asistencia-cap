@@ -2226,11 +2226,33 @@ export class CommercialDashboardController implements OnInit {
     if (type === 'close') this.closeExpandedChart();
   }
 
+  readonly transferVisual = signal('list');
+  readonly transferSizeData = signal<unknown>(null);
+  readonly transferSizeBusy = signal(false);
+  readonly transferSizeError = signal('');
+  private async loadTransferSizeMatrix(): Promise<void> {
+    if (this.transferSizeBusy()) return;
+    const signal = this.sectionLoads.signal;
+    this.transferSizeBusy.set(true); this.transferSizeError.set('');
+    try {
+      const data = this.cloud.portalEnabled
+        ? await this.cloud.transferSizeMatrix(signal)
+        : { ...(await this.loadDetail<{ rows: unknown[]; metadata: unknown }>('dashboard-transfer-sizes.json', signal)),
+            stores: this.predictiveStoreOptions().filter(store => store.isStore),
+            sourceStoreIds: this.cloud.accessProfile()?.stores || [] };
+      signal.throwIfAborted();
+      this.transferSizeData.set(data);
+    } catch (error) {
+      if (!signal.aborted) this.transferSizeError.set(error instanceof Error ? error.message : 'No se pudo cargar el detalle por talla.');
+    } finally { if (!signal.aborted) this.transferSizeBusy.set(false); }
+  }
+
   readonly transferModalModel = computed<Record<string, unknown>>(() => {
     const ready = this.stockDetailLoaded() || this.stockTransfersLoaded();
     const rows = this.transferMatrixRows();
     const page = this.transferCurrentPage();
     return {
+      visual: this.transferVisual(), sizeData: this.transferSizeData(), sizeBusy: this.transferSizeBusy(), sizeError: this.transferSizeError(),
       sizeMode: this.transferSizeMode(),
       stockUnits: ready ? this.number(this.transferSummary().stockUnits) : '—',
       salesUnits: ready ? this.number(this.transferSummary().salesUnits) : '—',
@@ -2279,7 +2301,11 @@ export class CommercialDashboardController implements OnInit {
 
   onReactTransferAction({ type, value }: { type: string; value?: string | number }): void {
     if (this.transferCartBusy() && ['cart-add', 'cart-remove', 'cart-clear', 'cart-quantity'].includes(type)) return;
-    if (type === 'cart-open') this.transferCartOpenPanel();
+    if (type === 'visual' && (value === 'list' || value === 'sizes')) {
+      this.transferVisual.set(value);
+      if (value === 'sizes' && !this.transferSizeData()) void this.loadTransferSizeMatrix();
+    } else if (type === 'retry-size-matrix') void this.loadTransferSizeMatrix();
+    else if (type === 'cart-open') this.transferCartOpenPanel();
     else if (type === 'cart-close') this.transferCartOpen.set(false);
     else if (type === 'cart-add' && typeof value === 'string') this.transferCartAdd(value);
     else if (type === 'cart-tab' && (value === 'draft' || value === 'saved')) this.transferCartTab.set(value);
@@ -5487,6 +5513,7 @@ export class CommercialDashboardController implements OnInit {
     this.stockProductsByStore.clear(); this.stockProductsByCategory.clear(); this.predictiveProductsByProduct.clear();
     this.stockProductsData.set([]); this.staticPredictiveProductsData.set([]); this.stockOriginData.set([]);
     this.stockHierarchyData.set([]); this.stockHierarchyLoaded.set(false);
+    this.transferVisual.set('list'); this.transferSizeData.set(null); this.transferSizeBusy.set(false); this.transferSizeError.set('');
     this.stockTransferProductsData.set([]); this.stockTransfersLoaded.set(false); this.stockTransfersError.set('');
     this.storeTransferRoutes.set(null); this.storeTransferStores.set([]);
     this.sizeProductsData.set({ CALZADO: [], TEXTIL: [] });

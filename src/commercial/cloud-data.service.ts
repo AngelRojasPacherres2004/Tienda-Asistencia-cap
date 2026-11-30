@@ -350,6 +350,10 @@ export class CloudDataService {
     });
   }
 
+  async transferSizeMatrix(signal?: AbortSignal): Promise<unknown> {
+    return this.portalRequest('/commercial/store-transfers?view=sizes', { signal });
+  }
+
   async storeTransfers(signal?: AbortSignal): Promise<{
     routes: import('./stock-transfers').StockTransferRoute[];
     products: import('./stock-transfers').TransferProduct[];

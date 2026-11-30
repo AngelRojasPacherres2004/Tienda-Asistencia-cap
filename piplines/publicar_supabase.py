@@ -58,6 +58,8 @@ def discover_dashboard_files(data_dir: Path) -> tuple[tuple[str, ...], list[str]
     """Prefiere particiones anuales y acepta monolitos de una versión antigua."""
 
     files = list(STATIC_CORE_FILES)
+    if (data_dir / "dashboard-transfer-sizes.json").is_file():
+        files.append("dashboard-transfer-sizes.json")
     missing = [name for name in STATIC_CORE_FILES if not (data_dir / name).is_file()]
     if (data_dir / "dashboard-predictive-compact.json").is_file():
         files.remove("dashboard-predictive.json")

@@ -14,6 +14,15 @@ const compact = {
   rows: [[0, 0, 100, 18, 100, 0], [1, 0, 0, 18, 0, 30], [2, 1, 50, 18, 50, 0], [3, 1, 0, 18, 0, 20]],
 };
 
+test('reads series metadata without shifting category, description or brand', () => {
+  const current = { ...compact, products: compact.products.map(row => [...row.slice(0, 2), 'MODEL', ...row.slice(2)]) };
+  const result = storeTransferOpportunities(current, ['C']);
+  assert.equal(result.products[0].serie, 'MODEL');
+  assert.equal(result.products[0].category, 'CALZADO');
+  assert.equal(result.products[0].product, 'Otro');
+  assert.equal(result.products[0].brand, 'Marca');
+});
+
 test('store admin never receives other stores outgoing products even when they arrive at their store', () => {
   const result = storeTransferOpportunities(compact, ['B']);
   assert.deepEqual(result, { routes: [], products: [] });

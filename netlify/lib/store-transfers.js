@@ -2,11 +2,13 @@ import { stockTransfers } from '../../shared/stock-transfers.js';
 
 export function storeTransferOpportunities(compact, storeIds, predictive) {
   if (!Array.isArray(compact) && compact?.encoding !== 'stock-v1') throw new Error('Formato de stock no válido.');
-  const metadata = ['productId', 'productCode', 'product', 'category', 'line', 'subline', 'brand'];
+  const legacyMetadata = ['productId', 'productCode', 'product', 'category', 'line', 'subline', 'brand'];
+  const metadata = ['productId', 'productCode', 'serie', 'product', 'category', 'line', 'subline', 'brand'];
   const metrics = ['stockValue', 'goodUnits', 'mermaStockUnits', 'desmedroStockUnits', 'units30', 'sales30', 'units12', 'sales12'];
   const products = Array.isArray(compact) ? compact : compact.rows.map(values => {
     const row = { storeId: compact.stores[values[0]], stockUnits: values[2] };
-    metadata.forEach((key, index) => { row[key] = compact.products[values[1]][index]; });
+    const product = compact.products[values[1]];
+    (product.length === legacyMetadata.length ? legacyMetadata : metadata).forEach((key, index) => { row[key] = product[index]; });
     let position = 4;
     metrics.forEach((key, index) => { row[key] = values[3] & (1 << index) ? values[position++] : index === 1 ? values[2] : 0; });
     return row;
