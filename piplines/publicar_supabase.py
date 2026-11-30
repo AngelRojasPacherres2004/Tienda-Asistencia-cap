@@ -30,7 +30,7 @@ from particionar_dashboard import scope_catalog, scope_payload
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "dashboard-data"
+DATA_DIR = Path(os.environ.get("DASHBOARD_DATA_DIR", str(ROOT / "dashboard-data"))).resolve()
 STATIC_CORE_FILES = (
     "dashboard.json",
     "dashboard-predictive.json",
