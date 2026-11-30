@@ -30,8 +30,8 @@ from maestros import (
     sql_literal,
 )
 
-from project_paths import PROJECT_ROOT, SCRIPT_DIR
-BASE_DIR = PROJECT_ROOT
+from project_paths import DATA_ROOT, SCRIPT_DIR
+BASE_DIR = DATA_ROOT
 SCRIPT_BASE = SCRIPT_DIR
 CAPA2_DIR = BASE_DIR / "capa2"
 

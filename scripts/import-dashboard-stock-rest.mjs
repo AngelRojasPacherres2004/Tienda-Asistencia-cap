@@ -4,15 +4,24 @@ import { resolve } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const modelRoot = resolve(process.env.DASHBOARD_MODEL_ROOT || root);
 const python = process.env.DASHBOARD_PYTHON || resolve(root, '.venv/Scripts/python.exe');
-const code = `import importlib.util,json
+const code = `import importlib.util,json,sys
+from pathlib import Path
 s=importlib.util.spec_from_file_location('stock_import','scripts/import-dashboard-stock.py')
 m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+m.ROOT=Path(sys.argv[1]);m.DATA=m.ROOT/'dashboard-data'
 cutoff,sha,catalog,facts,skus,totals=m.prepare()
 print(json.dumps(dict(cutoff=cutoff,sha=sha,catalog=catalog,facts=facts,skus=skus,totals=totals)))`;
-const result = spawnSync(python, ['-c', code], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+const result = spawnSync(python, ['-c', code, modelRoot], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
 if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'No se pudo preparar el stock');
 const data = JSON.parse(result.stdout);
+const stagedCutoff = process.env.DASHBOARD_STAGING_CUTOFF;
+if (stagedCutoff) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(stagedCutoff) || stagedCutoff === data.cutoff) throw new Error('Fecha temporal de stock inválida');
+  data.cutoff = stagedCutoff;
+  for (const rows of [data.catalog, data.facts, data.skus]) for (const row of rows) row[0] = stagedCutoff;
+}
 console.log(`Stock ${data.cutoff}: ${data.catalog.length} productos; ${data.facts.length} filas; ${data.totals.stockUnits} unidades.`);
 if (!process.argv.includes('--apply')) process.exit(0);
 if (process.env.SUPABASE_URL?.replace(/\/$/, '') !== 'https://xtnihjzqnxozbotymoma.supabase.co') throw new Error('Proyecto Supabase inesperado');

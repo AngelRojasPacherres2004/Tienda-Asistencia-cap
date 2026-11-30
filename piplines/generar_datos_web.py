@@ -436,6 +436,7 @@ def generar() -> dict:
     ventas_fuente = literal_parquet("FactVentas")
     stock_fuente = literal_parquet("FactStock")
     ingresos_fuente = literal_parquet("FactIngresos")
+    productos_fuente = literal_parquet("DimProducto")
     # El batch local procesa exclusivamente los cuatro RMS. Los maestros
     # administrativos se consumen desde Supabase; no hay Excel de tiendas.
     metas = "(SELECT NULL::INTEGER AS periodo_id, NULL::VARCHAR AS tienda_id, NULL::VARCHAR AS indicador, NULL::DOUBLE AS meta_ventas, FALSE AS es_meta_valida WHERE FALSE)"
@@ -1096,20 +1097,13 @@ def generar() -> dict:
         f"""
         WITH st AS (
             SELECT tienda_id, producto_id,
-                COALESCE(NULLIF(TRIM(descripcion), ''), codigo_nissei, producto_id) AS product,
-                MAX(NULLIF(TRIM(serie), '')) AS serie,
-                {rubro_dashboard} AS category,
-                COALESCE(NULLIF(TRIM(linea), ''), 'SIN LINEA') AS line,
-                COALESCE(NULLIF(TRIM(sub_linea), ''), 'SIN SUBLINEA') AS subline,
-                COALESCE(NULLIF(TRIM(marca), ''), 'SIN MARCA') AS brand,
-                MAX(NULLIF(TRIM(CAST(codigo_nissei AS VARCHAR)), '')) AS product_code,
                 SUM(cantidad) AS stock_units,
                 SUM(valor_stock) AS stock_value,
                 SUM(CASE WHEN estado_grupo = 'BUENO' THEN cantidad ELSE 0 END) AS good_units,
                 SUM(CASE WHEN estado_grupo = 'MERMA' THEN cantidad ELSE 0 END) AS merma_stock_units,
                 SUM(CASE WHEN estado_grupo = 'DESMEDRO' THEN cantidad ELSE 0 END) AS desmedro_stock_units
             FROM {stock}
-            GROUP BY 1, 2, 3, 5, 6, 7, 8
+            GROUP BY 1, 2
             HAVING SUM(cantidad) > 0
         ), ventas_producto AS (
             SELECT tienda_id, producto_id,
@@ -1128,9 +1122,14 @@ def generar() -> dict:
             FROM {ventas}
             GROUP BY 1, 2
         )
-        SELECT st.tienda_id AS "storeId", st.producto_id AS "productId", st.product_code AS "productCode", st.product,
-            st.serie AS serie,
-            st.category, st.line, st.subline, st.brand,
+        SELECT st.tienda_id AS "storeId", st.producto_id AS "productId",
+            d.codigo_nissei AS "productCode",
+            COALESCE(NULLIF(TRIM(d.descripcion), ''), d.codigo_nissei, st.producto_id) AS product,
+            d.serie AS serie,
+            {rubro_homologado_sql('d.rubro')} AS category,
+            COALESCE(NULLIF(TRIM(d.linea), ''), 'SIN LINEA') AS line,
+            COALESCE(NULLIF(TRIM(d.sub_linea), ''), 'SIN SUBLINEA') AS subline,
+            COALESCE(NULLIF(TRIM(d.marca), ''), 'SIN MARCA') AS brand,
             CAST(st.stock_units AS DOUBLE) AS "stockUnits",
             CAST(st.stock_value AS DOUBLE) AS "stockValue",
             CAST(st.good_units AS DOUBLE) AS "goodUnits",
@@ -1140,8 +1139,9 @@ def generar() -> dict:
             CAST(COALESCE(v.sales30, 0) AS DOUBLE) AS "sales30",
             CAST(COALESCE(v.units12, 0) AS DOUBLE) AS "units12",
             CAST(COALESCE(v.sales12, 0) AS DOUBLE) AS "sales12"
-        FROM st LEFT JOIN ventas_producto v USING (tienda_id, producto_id)
-        ORDER BY st.tienda_id, st.stock_units DESC, st.product
+        FROM st JOIN {productos_fuente} d USING (producto_id)
+        LEFT JOIN ventas_producto v USING (tienda_id, producto_id)
+        ORDER BY st.tienda_id, st.stock_units DESC, product
         """,
     )
 
@@ -1225,8 +1225,8 @@ def generar() -> dict:
         WHERE v.producto_id IS NOT NULL AND LENGTH(TRIM(CAST(v.codigo_nissei AS VARCHAR))) = 14
           AND v.cantidad > 0 AND v.total_venta >= 0
           AND {rubro_dashboard} IN ('TEXTIL', 'CALZADO')
-        GROUP BY 1, 2, 3, 6, 7, 8
-        ORDER BY 1, 2, 6, 3
+        GROUP BY 1, 2, 3, 7, 8, 9
+        ORDER BY 1, 2, 7, 3
         """,
     ) if cortes_talla else []
 
