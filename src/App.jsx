@@ -24,6 +24,7 @@ const MisCapacitaciones = lazy(() => import("./pages/MisCapacitaciones"));
 const Profile = lazy(() => import("./pages/Profile"));
 const GestionTienda = lazy(() => import("./pages/GestionTienda"));
 const TraficoSeguridad = lazy(() => import("./pages/TraficoSeguridad"));
+const SecurityLogs = lazy(() => import("./pages/SecurityLogs"));
 const IncidenciasSeguridad = lazy(() => import("./pages/IncidenciasSeguridad"));
 const MiTienda = lazy(() => import("./pages/MiTienda"));
 const Clusters = lazy(() => import("./pages/Clusters"));
@@ -182,6 +183,9 @@ export default function App() {
     "seguridad-central": user.rol === "administrador_seguridad" ? <SecurityAdmin /> : <Dashboard user={user} />,
     "seguridad-trafico": <TraficoSeguridad user={user} />,
     "seguridad-incidencias": <IncidenciasSeguridad user={user} />,
+    "seguridad-control-personal": <SecurityLogs key="personal" kind="personal" />,
+    "seguridad-observaciones": <SecurityLogs key="observaciones" kind="observaciones" />,
+    "seguridad-transporte": <SecurityLogs key="transporte" kind="transporte" />,
     "mi-tienda": isStoreManagement ? storeHome : <Dashboard user={user} />,
     "mi-tienda-gestion": isStoreManagement ? <MiTiendaGestion /> : storeHome,
     "incidencias-tienda": isStoreManagement ? storeHome : <Dashboard user={user} />,
@@ -201,6 +205,7 @@ export default function App() {
     "marketing-capacitaciones": <Marketing section="capacitaciones" />,
     "marketing-campanas": <Marketing section="campanas" />,
     "marketing-seguidores": <Marketing section="seguidores" />,
+    "marketing-servicios": <Marketing section="servicios" />,
     sistemas: ["sistemas", "asistente_comercial"].includes(user.rol) ? <RmsBatchUpload /> : <Dashboard user={user} />,
     "sistemas-credenciales": user.rol === "sistemas" ? <CredentialPermissions /> : <Dashboard user={user} />,
     "sistemas-registros": user.rol === "sistemas" ? <SystemsMaintenance /> : <Dashboard user={user} />,

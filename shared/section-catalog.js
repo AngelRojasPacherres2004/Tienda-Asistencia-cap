@@ -154,6 +154,11 @@ const catalog = {
       "id": "marketing-seguidores",
       "label": "Seguidores por redes",
       "icon": "Users"
+    },
+    {
+      "id": "marketing-servicios",
+      "label": "Servicios de terceros",
+      "icon": "Users"
     }
   ],
   "coach": [
@@ -330,7 +335,10 @@ const catalog = {
       "id": "seguridad-incidencias",
       "label": "Incidencias",
       "icon": "ShieldCheck"
-    }
+    },
+    { "id": "seguridad-control-personal", "label": "Control de personal", "icon": "Users" },
+    { "id": "seguridad-observaciones", "label": "Observaciones de tienda", "icon": "ClipboardCheck" },
+    { "id": "seguridad-transporte", "label": "Control de transporte", "icon": "Truck" }
   ],
   "administrador_seguridad": [
     {
@@ -428,7 +436,10 @@ const catalog = {
       "id": "seguridad-incidencias",
       "label": "Incidencias",
       "icon": "ShieldCheck"
-    }
+    },
+    { "id": "seguridad-control-personal", "label": "Control de personal", "icon": "Users" },
+    { "id": "seguridad-observaciones", "label": "Observaciones de tienda", "icon": "ClipboardCheck" },
+    { "id": "seguridad-transporte", "label": "Control de transporte", "icon": "Truck" }
   ],
   "vendedor": [
     {

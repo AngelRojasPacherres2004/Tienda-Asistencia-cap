@@ -1,0 +1,8 @@
+.marketing-sales { min-width: 0; padding: 20px; }
+.marketing-sales__filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; margin-top: 18px; }
+.marketing-sales__filters input, .marketing-sales__filters select { min-width: 0; width: 100%; }
+.marketing-sales__chart { width: 100%; height: 340px; min-width: 0; margin-top: 20px; }
+.marketing-sales__tooltip { background: var(--surface, #fff); color: var(--text, inherit); border: 1px solid var(--border); border-radius: 9px; padding: 14px; box-shadow: var(--shadow); }
+.marketing-sales__tooltip p { margin: 8px 0 0; }
+@media (max-width: 900px) { .marketing-sales__filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .marketing-sales { padding: 14px; } .marketing-sales__filters { grid-template-columns: minmax(0, 1fr); } .marketing-sales__chart { height: 300px; } }

@@ -1,3 +1,4 @@
+import { securityIncidentLabels } from "../../shared/securityIncidents.js";
 export function createSecurityDomain({ supabase, dbError, httpError, todayISO, isISODate, fetchAllReportPages, isSecurityIncident, csvLine, businessDate, formatLimaTime, humanize }) {
   const securityReportColumns = ["tipo_registro", "fecha", "tienda", "rango_hora", "hora_evento", "visitantes", "tipo_incidencia", "gravedad", "estado", "descripcion", "unidades_afectadas", "valor_referencial"];
   const securityReportLabels = ["Tipo de registro", "Fecha", "Tienda", "Rango horario", "Hora del hecho", "Visitantes", "Tipo de incidencia", "Gravedad", "Estado", "Descripción", "Unidades afectadas", "Valor referencial (S/)"];
@@ -79,7 +80,7 @@ export function createSecurityDomain({ supabase, dbError, httpError, todayISO, i
         _sortTime: `${row.fecha}T${row.rango_hora?.slice(0, 5) || "00:00"}:00-05:00` })),
       ...incidents.map(row => ({ id: `I-${row.id}`, tipo_registro: "Incidencia", fecha: businessDate(row.fecha),
         tienda: storeNames.get(row.tienda_id) || "—", rango_hora: "", hora_evento: formatLimaTime(row.fecha), visitantes: "",
-        tipo_incidencia: humanize(row.tipo), gravedad: humanize(row.gravedad), estado: humanize(row.estado),
+        tipo_incidencia: securityIncidentLabels[row.tipo] || humanize(row.tipo), gravedad: humanize(row.gravedad), estado: humanize(row.estado),
         descripcion: row.descripcion || "", unidades_afectadas: (row.incidencia_productos || []).reduce((n, item) => n + (Number(item.cantidad) || 0), 0),
         valor_referencial: (row.incidencia_productos || []).reduce((n, item) => n + (Number(item.valor) || 0), 0), _sortTime: row.fecha })),
     ].sort((a, b) => new Date(b._sortTime).getTime() - new Date(a._sortTime).getTime()

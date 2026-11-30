@@ -1,3 +1,6 @@
+import { createSecurityLogsDomain } from "../domains/security-logs.js";
+import { createMarketingSalesDomain } from "../domains/marketing-sales.js";
+import { createMarketingServicesDomain } from "../domains/marketing-services.js";
 import { createModulePermissionsDomain } from '../domains/module-permissions.js';
 import { allowsSectionRequest } from '../../shared/section-api-access.js';
 import { ATTENDANCE_OPTIONS, ATTENDANCE_LABELS, PRESENT_STATES } from "../../shared/attendance.js";
@@ -600,11 +603,16 @@ const { getMiTienda, updateMiTiendaData, saveMiTiendaRecord, createSecuritySuppo
 });
 
 // ---------- Marketing ----------
-const { getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, marketingAttendance, changeMarketingStaff } = createMarketingDomain({
+const { listMarketingServices, saveMarketingService } = createMarketingServicesDomain({ supabase, dbError, readAllResult, bodyOf, cleanText, httpError });
+const { getMarketingStoreIds, getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, marketingAttendance, changeMarketingStaff } = createMarketingDomain({
   supabase, dbError, readAllResult, todayISO, storeStaffRoles, bodyOf, requireFields, cleanText, httpError,
 });
 
 const { setModulePermission } = createModulePermissionsDomain({ supabase, bodyOf, httpError, dbError, disabledPassword });
+
+const { marketingSales } = createMarketingSalesDomain({ supabase, dbError, httpError, readAllResult, getMarketingStoreIds, gunzipSync, validCommercialPartPath });
+
+const { listSecurityLogs, createSecurityLog } = createSecurityLogsDomain({ supabase, bodyOf, cleanText, httpError, dbError, readAllResult, todayISO });
 
 // ---------- Router ----------
 
@@ -812,6 +820,7 @@ export async function handler(event) {
       return json(200, await commercialAssistantTranscribe(event, user));
     }
 
+    if (path === "/marketing/sales" && method === "GET") { ensureAuth(event, "marketing"); return json(200, await marketingSales(event, user)); }
     if (path === "/marketing" && method === "GET") { ensureAuth(event, "marketing"); return json(200, await getMarketingData(user)); }
     if (path === "/marketing/facebook-insights" && method === "GET") {
       ensureAuth(event, "marketing");
@@ -827,6 +836,12 @@ export async function handler(event) {
     if(path === "/marketing/attendance" && method === "GET" || path === "/marketing/attendance/lote" && method === "PUT") { ensureAuth(event,"marketing");return json(200,await marketingAttendance(user,event,method)); }
     const marketingStaffMatch=path.match(/^\/marketing\/staff\/(\d+)$/);
     if(marketingStaffMatch && ["PUT","PATCH","DELETE"].includes(method)){ensureAuth(event,"marketing");return json(200,await changeMarketingStaff(event,user,marketingStaffMatch[1],method));}
+    if (path === "/marketing/services" && ["GET", "POST"].includes(method)) {
+      ensureAuth(event, "marketing");
+      return json(method === "POST" ? 201 : 200, method === "GET" ? await listMarketingServices(user) : await saveMarketingService(event, user));
+    }
+    const marketingServiceMatch = path.match(/^\/marketing\/services\/(\d+)$/);
+    if (marketingServiceMatch && method === "PUT") { ensureAuth(event, "marketing"); return json(200, await saveMarketingService(event, user, marketingServiceMatch[1])); }
     const marketingValidationMatch = path.match(/^\/marketing\/validations\/(\d+)$/);
     if (marketingValidationMatch && method === "PUT") { ensureAuth(event, "marketing"); return json(200, await updateMarketingValidation(event, user, marketingValidationMatch[1])); }
     if (path === "/marketing/campaigns/register" && method === "POST") { ensureAuth(event, "marketing"); return json(200, await registerApprovedMarketingCampaign(event, user)); }
@@ -1165,6 +1180,11 @@ export async function handler(event) {
       const saved = await updateTraffic(event, user, Number(trafficMatch[1]));
       invalidateCommercialTraffic();
       return json(200, saved);
+    }
+    const securityLogMatch = path.match(/^\/seguridad\/(personal|observaciones|transporte)$/);
+    if (securityLogMatch && ["GET", "POST"].includes(method)) {
+      ensureAuth(event, "seguridad");
+      return json(method === "POST" ? 201 : 200, method === "GET" ? await listSecurityLogs(event, user, securityLogMatch[1]) : await createSecurityLog(event, user, securityLogMatch[1]));
     }
     if (path === "/incidencias" && method === "GET") {
       ensureAuth(event, operationalReaders.filter(role => !storeManagementRoles.has(role)));

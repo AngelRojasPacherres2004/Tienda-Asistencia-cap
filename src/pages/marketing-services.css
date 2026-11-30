@@ -1,0 +1,19 @@
+.marketing-services { display: grid; gap: 20px; min-width: 0; }
+.marketing-services__panel { padding: 20px; min-width: 0; }
+.marketing-services__panel > header { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 16px; }
+.marketing-services__panel p { color: var(--muted); }
+.marketing-services__filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; margin-top: 20px; }
+.marketing-services__filters > .field { min-width: 180px; flex: 1; }
+.marketing-services__search { display: flex; align-items: center; gap: 8px; }
+.marketing-services__search input { min-width: 0; }
+.marketing-services__table { overflow-x: auto; margin-top: 16px; }
+.marketing-services__table table { width: 100%; min-width: 1050px; border-collapse: collapse; text-align: left; }
+.marketing-services__table th, .marketing-services__table td { padding: 16px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.marketing-services__table th { font-size: 12px; white-space: nowrap; }
+.marketing-services__table td { font-size: 14px; max-width: 250px; overflow-wrap: anywhere; }
+.marketing-services__status { display: inline-block; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #fff0cc; color: #755200; }
+.marketing-services__status[data-state="en_curso"] { background: #dcecff; color: #174781; }
+.marketing-services__status[data-state="completado"] { background: #d7f3e1; color: #1c6039; }
+.marketing-services__status[data-state="cancelado"] { background: #ffe0e0; color: #8c2929; }
+.marketing-services__empty { padding: 32px 12px; text-align: center; }
+@media (max-width: 650px) { .marketing-services__filters { display: grid; } }

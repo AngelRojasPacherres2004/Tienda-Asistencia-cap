@@ -1,3 +1,4 @@
+import { securityIncidentLabels } from "../../shared/securityIncidents.js";
 export function createOperationsDomain({
   httpError, zonalStoreIds, bodyOf, supabase, isISODate, fetchAllReportPages,
   dbError, requireFields, rangosTrafico, cleanText, createExcelWorkbook,
@@ -198,7 +199,7 @@ export function createOperationsDomain({
       throw httpError("Selecciona un área o ubicación válida.", 400);
     }
     const storeId = await resolveOperationalStoreScope(user, data.tienda_id);
-    const incidentNames = { robo: "Robo", robo_frustrado: "Robo frustrado", robo_interno: "Robo interno", estafa: "Estafa", asalto: "Asalto", fiscalizacion: "Fiscalización", cambio_precio: "Cambio de precio", otro: "Otra incidencia de seguridad" };
+    const incidentNames = securityIncidentLabels;
     const { data: incident, error } = await supabase.from("incidencias").insert({
       tienda_id: storeId, asunto: incidentNames[data.tipo], tipo: data.tipo, area: data.area || "otro",
       descripcion: cleanText(data.descripcion), gravedad: data.gravedad, estado: "abierta",
@@ -265,7 +266,7 @@ export function createOperationsDomain({
       if (!cleanText(item.marca) || !cleanText(item.producto) || !Number.isInteger(Number(item.cantidad)) || Number(item.cantidad) < 1 || item.valor === "" || !Number.isFinite(Number(item.valor)) || Number(item.valor) < 0) throw httpError("Revisa los productos involucrados.", 400);
     }
     if (!isPriceChange && (Array.isArray(data.personas) ? data.personas : []).some((item) => !cleanText(item.nombre) || !cleanText(item.rol))) throw httpError("Revisa las personas involucradas.", 400);
-    const incidentNames = { robo: "Robo", robo_frustrado: "Robo frustrado", robo_interno: "Robo interno", estafa: "Estafa", asalto: "Asalto", fiscalizacion: "Fiscalización", cambio_precio: "Cambio de precio", otro: "Otra incidencia de seguridad" };
+    const incidentNames = securityIncidentLabels;
     const { data: incident, error } = await supabase.from("incidencias").update({ asunto: incidentNames[data.tipo], tipo: data.tipo, area: data.area || "otro", descripcion: cleanText(data.descripcion), gravedad: data.gravedad, intervencion: !isPriceChange && Boolean(data.intervencion), detencion, detencion_detalle: detencion ? cleanText(data.detencion_detalle) : null, fecha: data.fecha }).eq("id", id).eq("tienda_id", user.tienda_id).select().maybeSingle();
     if (error) throw dbError(error);
     if (!incident) throw httpError("La incidencia no existe.", 404);
@@ -342,7 +343,7 @@ export function createOperationsDomain({
       { header: "Código", key: "codigo", width: 14 }, { header: "Tienda", key: "tienda", width: 24 },
       { header: "Fecha", key: "fecha", width: 14 }, { header: "Hora", key: "hora", width: 10 },
       { header: "Tipo", key: "tipo", width: 18 },
-      { header: "Área / ubicación", key: "area", width: 20 }, { header: "Severidad", key: "gravedad", width: 14 },
+      { header: "Área / ubicación", key: "area", width: 20 },
       { header: "Estado", key: "estado", width: 15 }, { header: "Descripción", key: "descripcion", width: 55 },
       { header: "Intervención", key: "intervencion", width: 14 }, { header: "Detención", key: "detencion", width: 12 },
       { header: "Detalle de detención", key: "detencion_detalle", width: 40 },
@@ -351,7 +352,7 @@ export function createOperationsDomain({
       { header: "Personas involucradas", key: "personas", width: 20 },
     ];
     incidents.addRows(rows.map((row) => ({
-      codigo: incidentCode(row), tienda: row.tiendas?.nombre || "", fecha: formatLimaDate(row.fecha), hora: formatLimaTime(row.fecha), tipo: humanize(row.tipo), area: humanize(row.area),
+      codigo: incidentCode(row), tienda: row.tiendas?.nombre || "", fecha: formatLimaDate(row.fecha), hora: formatLimaTime(row.fecha), tipo: securityIncidentLabels[row.tipo] || humanize(row.tipo), area: humanize(row.area),
       gravedad: humanize(row.gravedad), estado: humanize(row.estado || "abierta"), descripcion: row.descripcion,
       intervencion: row.intervencion ? "Sí" : "No", detencion: row.detencion ? "Sí" : "No", detencion_detalle: row.detencion_detalle || "",
       registrado_por: row.usuarios ? `${row.usuarios.nombres} ${row.usuarios.apellidos} (@${row.usuarios.usuario})` : row.registrado_por,

@@ -1,3 +1,4 @@
+import MarketingSalesChart from "./MarketingSalesChart";
 import { AlertTriangle, BarChart3, CalendarCheck2, ClipboardCheck, Megaphone, TrendingUp, Users } from "lucide-react";
 import { EmptyState, StatusBadge } from "../components/UI";
 import { formatDate } from "../lib/api";
@@ -13,7 +14,7 @@ export default function MarketingHome({ data, metrics, facebook }) {
   return <div className="marketing-home">
     <div className="marketing-home__metrics">
       {[
-        [TrendingUp, "Presupuesto ejecutado", money(metrics.budget), "Inversión real en campañas"],
+        [TrendingUp, "Presupuesto gastado", money(metrics.budget), "Gastos registrados en campañas"],
         [Megaphone, "Campañas", number(metrics.campaigns), "Campañas del equipo"],
         [Users, "Personal activo", number(metrics.people), "Colaboradores de Marketing"],
         [BarChart3, "Tráfico de tiendas", number(metrics.traffic), "Visitas registradas este mes"],
@@ -22,6 +23,7 @@ export default function MarketingHome({ data, metrics, facebook }) {
         <strong>{value}</strong><p>{detail}</p>
       </article>)}
     </div>
+    <MarketingSalesChart stores={data.stores} />
     <MarketingOperations stores={data.stores} people={data.people} />
     <section className="panel marketing-facebook">
       <div><span className="marketing-home__eyebrow">Meta · Facebook</span><h2>{facebook.page?.name || "Página de Facebook"}</h2><p>Seguidores actuales de la página. Las campañas mostradas abajo son registros internos de Marketing.</p></div>
