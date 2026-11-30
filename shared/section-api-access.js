@@ -12,11 +12,13 @@ export function allowsSectionRequest(user, method, path) {
   if (path.startsWith('/systems/credential-permissions') || path.startsWith('/systems/module-permissions')) return has('sistemas-credenciales');
   if (path.startsWith('/systems/maintenance/')) return has('sistemas-registros');
   if (path.startsWith('/systems/batches') || path.startsWith('/systems/uploads')) return has('sistemas');
+  if (user.rol === 'marketing' && get && ['/trafico/matriz', '/marketing/attendance'].includes(path)) return has('marketing-inicio') || path === '/marketing/attendance' && has('marketing-asistencia');
   if (path.startsWith('/marketing')) {
     if (get && path === '/marketing') return [...sections].some(id => id.startsWith('marketing-'));
+    if (path === '/marketing/sales') return get && has('marketing-inicio');
     if (path === '/marketing/facebook-insights') return get && has('marketing-seguidores');
     const module = path.split('/')[2];
-    const ids = {staff:'marketing-personal',attendance:'marketing-asistencia',validations:'marketing-validacion',trainings:'marketing-capacitaciones',warnings:'marketing-incidencias',errors:'marketing-incidencias',incidents:'marketing-incidencias',campaigns:'marketing-campanas',deliverables:'marketing-campanas',followers:'marketing-seguidores'};
+    const ids = {services:'marketing-servicios',staff:'marketing-personal',attendance:'marketing-asistencia',validations:'marketing-validacion',trainings:'marketing-capacitaciones',warnings:'marketing-incidencias',errors:'marketing-incidencias',incidents:'marketing-incidencias',campaigns:'marketing-campanas',deliverables:'marketing-campanas',followers:'marketing-seguidores'};
     return has(ids[module]);
   }
   if (path.startsWith('/commercial/transfer-groups')) return has('transferencia');
@@ -44,6 +46,10 @@ export function allowsSectionRequest(user, method, path) {
   if (path === '/zonal/comparativa') return get && has('dashboard','asiste-operativo');
   if (path.startsWith('/gerencia/comparativa')) return has('ajustes-zonal','gestion');
   if (path.startsWith('/trafico')) return has('seguridad-trafico','gestion');
+  if (path.startsWith('/seguridad/')) {
+    const sections = { personal: 'seguridad-control-personal', observaciones: 'seguridad-observaciones', transporte: 'seguridad-transporte' };
+    return ['GET', 'POST'].includes(method) && has(sections[path.split('/')[2]]);
+  }
   if (path.startsWith('/seguridad-central')) return has('seguridad-central');
   if (/^\/(incidencias|marcas|productos\/catalogo)/.test(path)) return has('seguridad-incidencias','gestion');
   if (path.startsWith('/mi-tienda-gestion')) return has('mi-tienda-gestion');

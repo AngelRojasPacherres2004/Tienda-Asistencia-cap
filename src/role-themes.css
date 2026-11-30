@@ -130,7 +130,7 @@
     min-width: 1090px;
   }
   .app-theme :is(.security-table__head--incidents, .security-table__row--incidents) {
-    grid-template-columns: 140px 200px minmax(200px,1fr) minmax(180px,1fr) 150px 160px 60px;
+    grid-template-columns: 140px 200px minmax(200px,1fr) minmax(180px,1fr) 160px 60px;
     min-width: 1280px;
   }
   .app-theme :is(.security-table__head, .security-table__row) > * { white-space: normal; overflow-wrap: anywhere; line-height: 1.6; }

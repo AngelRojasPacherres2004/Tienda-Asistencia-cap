@@ -78,7 +78,7 @@ def allocate(total: int, store_id: int, day: str) -> list[int]:
     return values
 
 
-def source_days(source: Path, start: str, end: str) -> list[dict[str, object]]:
+def source_days(source: Path, start: str, end: str, store_id: str | None = None) -> list[dict[str, object]]:
     if not source.is_file():
         raise FileNotFoundError(f"No existe la fuente histórica: {source}")
     connection = duckdb.connect(database=":memory:")
@@ -91,9 +91,10 @@ def source_days(source: Path, start: str, end: str) -> list[dict[str, object]]:
             WHERE fecha BETWEEN ? AND ?
               AND COALESCE(es_dato_valido, FALSE)
               AND cantidad_personas IS NOT NULL
+              AND (? IS NULL OR tienda_id = ?)
             GROUP BY fecha, tienda_id
             ORDER BY fecha, tienda_id
-            """, [start, end]
+            """, [start, end, store_id, store_id]
         ).fetchall()
     finally:
         connection.close()
@@ -103,10 +104,12 @@ def source_days(source: Path, start: str, end: str) -> list[dict[str, object]]:
             for day, store, total in rows]
 
 
-def existing_days(url: str, key: str, start: str, end: str) -> dict[tuple[int, str], list[dict[str, object]]]:
+def existing_days(url: str, key: str, start: str, end: str, store_id: int | None = None) -> dict[tuple[int, str], list[dict[str, object]]]:
     query = urllib.parse.urlencode({
-        "select": "tienda_id,fecha,cantidad,observaciones",
+        "select": "id,tienda_id,fecha,cantidad,observaciones",
         "and": f"(fecha.gte.{start},fecha.lte.{end})",
+        **({"tienda_id": f"eq.{store_id}"} if store_id is not None else {}),
+        "order": "id.asc",
     })
     path = f"trafico_tienda?{query}"
     # PostgREST limita las respuestas. Paginar hace que una segunda ejecución
@@ -130,6 +133,7 @@ def main() -> int:
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--from", dest="start", default="2026-01-01")
     parser.add_argument("--to", dest="end", default="2026-02-28")
+    parser.add_argument("--store", dest="store_id", help="ID de tienda del dashboard, por ejemplo T001.")
     parser.add_argument("--apply", action="store_true", help="Escribe filas nuevas después de validar todo.")
     args = parser.parse_args()
     try:
@@ -140,7 +144,7 @@ def main() -> int:
         raise SystemExit("ERROR: --from no puede ser posterior a --to.")
 
     env = read_env(PROJECT_ROOT / ".env")
-    rows = source_days(args.source, start, end)
+    rows = source_days(args.source, start, end, args.store_id)
     maps = rest(env["SUPABASE_URL"], env["SUPABASE_SECRET_KEY"],
                 "commercial_store_map?select=dashboard_store_id,tienda_id") or []
     physical_store = {str(row["dashboard_store_id"]): int(row["tienda_id"])
@@ -153,7 +157,8 @@ def main() -> int:
     if not users:
         raise SystemExit("ERROR: no existe un usuario activo del rol Sistemas para auditar la restauración.")
     imported_by = int(users[0]["id"])
-    existing = existing_days(env["SUPABASE_URL"], env["SUPABASE_SECRET_KEY"], start, end)
+    selected_physical_store = physical_store.get(args.store_id) if args.store_id else None
+    existing = existing_days(env["SUPABASE_URL"], env["SUPABASE_SECRET_KEY"], start, end, selected_physical_store)
 
     missing_days: list[dict[str, object]] = []
     protected: list[str] = []

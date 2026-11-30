@@ -27,9 +27,9 @@ except ImportError as exc:
     ) from exc
 
 from maestros import ANIO_INICIO_MODELO, FECHA_INICIO_MODELO, sql_literal
-from project_paths import PROJECT_ROOT
+from project_paths import DATA_ROOT
 
-BASE_DIR = PROJECT_ROOT
+BASE_DIR = DATA_ROOT
 CAPA2_DIR = BASE_DIR / "capa2"
 
 DIMENSIONES = {

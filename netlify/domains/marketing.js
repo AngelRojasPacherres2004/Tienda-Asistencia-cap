@@ -1,5 +1,11 @@
 import { allowedSections } from '../../shared/section-catalog.js';
+import { campaignCategories, selectedCampaignCategories } from '../../shared/marketing-options.js';
 export function createMarketingDomain({ supabase, dbError, readAllResult, todayISO, storeStaffRoles, bodyOf, requireFields, cleanText, httpError }) {
+  function campaignRubros(value) {
+    const categories = selectedCampaignCategories(value);
+    if (!categories.length || categories.some(category => !campaignCategories.includes(category))) throw httpError('Selecciona uno o varios rubros válidos.', 400);
+    return categories.join(', ');
+  }
   async function marketingStoreIds(user) {
     const { data: account, error } = await supabase.from("usuarios").select("acceso_todas_tiendas").eq("id", user.id).single();
     if (error) throw dbError(error);
@@ -50,7 +56,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     const data = bodyOf(event);
     if (kind === "campaigns") {
       requireFields(data, ["nombre", "fecha_inicio", "fecha_fin", "rubros", "presupuesto_previsto"]);
-      const payload = { nombre: cleanText(data.nombre), descripcion: cleanText(data.descripcion) || null, trabajadores_ids: (data.trabajadores_ids || []).map(Number), tiendas_ids: (data.tiendas_ids || []).map(Number), fecha_inicio: data.fecha_inicio, fecha_fin: data.fecha_fin, rubros: cleanText(data.rubros), presupuesto_previsto: Number(data.presupuesto_previsto), presupuesto_real: data.presupuesto_real === "" || data.presupuesto_real == null ? null : Number(data.presupuesto_real), estado_validacion: data.estado_validacion || "pendiente", validacion_descripcion: cleanText(data.validacion_descripcion) || null, creado_por: user.id };
+      const payload = { nombre: cleanText(data.nombre), descripcion: cleanText(data.descripcion) || null, trabajadores_ids: (data.trabajadores_ids || []).map(Number), tiendas_ids: (data.tiendas_ids || []).map(Number), fecha_inicio: data.fecha_inicio, fecha_fin: data.fecha_fin, rubros: campaignRubros(data.rubros), presupuesto_previsto: Number(data.presupuesto_previsto), presupuesto_real: data.presupuesto_real === "" || data.presupuesto_real == null ? null : Number(data.presupuesto_real), estado_validacion: data.estado_validacion || "pendiente", validacion_descripcion: cleanText(data.validacion_descripcion) || null, creado_por: user.id };
       const { data: row, error } = await supabase.from("campanas_marketing").insert(payload).select().single(); if (error) throw dbError(error); return row;
     }
     if (kind === "incidents") {
@@ -100,7 +106,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
         people: ['marketing-inicio','marketing-personal','marketing-asistencia','marketing-incidencias','marketing-capacitaciones'],
         traffic: ['marketing-inicio'], attendance: ['marketing-inicio','marketing-asistencia'],
         warnings: ['marketing-inicio','marketing-incidencias'], errors: ['marketing-inicio','marketing-incidencias'],
-        campaigns: ['marketing-inicio','marketing-campanas','marketing-validacion','marketing-incidencias'],
+        campaigns: ['marketing-inicio','marketing-campanas','marketing-validacion','marketing-incidencias','marketing-servicios'],
         validations: ['marketing-inicio','marketing-validacion'], incidents: ['marketing-inicio','marketing-incidencias'],
         deliverables: ['marketing-inicio','marketing-campanas'], followers: ['marketing-inicio','marketing-seguidores'],
         trainings: ['marketing-inicio','marketing-capacitaciones'],
@@ -131,16 +137,19 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
 
   async function registerApprovedMarketingCampaign(event, user) {
     const d = bodyOf(event);
-    requireFields(d, ["validacion_id", "fecha_inicio", "fecha_fin", "rubros"]);
+    requireFields(d, ["validacion_id", "rubros"]);
     const validationResult = await supabase.from("validaciones_marketing").select("*").eq("id", Number(d.validacion_id)).eq("registrado_por", user.id).maybeSingle();
     if (validationResult.error) throw dbError(validationResult.error);
     const validation = validationResult.data;
     if (!validation) throw httpError("La validación no pertenece a este equipo de Marketing.", 403);
     if (validation.estado !== "aprobada") throw httpError("Solo puedes registrar campañas aprobadas en Validación.", 400);
+    d.fecha_inicio = validation.fecha_inicio || d.fecha_inicio;
+    d.fecha_fin = validation.fecha_fin || d.fecha_fin;
+    d.tiendas_ids = validation.tiendas_ids?.length ? validation.tiendas_ids : d.tiendas_ids;
     if (validation.campana_id) throw httpError("Esta validación ya tiene una campaña registrada.", 409);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.fecha_inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(d.fecha_fin) || d.fecha_fin < d.fecha_inicio) throw httpError("Revisa las fechas de inicio y final de la campaña.", 400);
     const realBudget = d.presupuesto_real === "" || d.presupuesto_real == null ? null : Number(d.presupuesto_real);
-    if (realBudget !== null && (!Number.isFinite(realBudget) || realBudget < 0)) throw httpError("El presupuesto real debe ser un número positivo.", 400);
+    if (realBudget !== null && (!Number.isFinite(realBudget) || realBudget < 0)) throw httpError("El presupuesto gastado debe ser un número positivo.", 400);
     const people = (d.trabajadores_ids || []).map(Number);
     for (const id of people) await assertMarketingPerson(user, id);
     const stores = (d.tiendas_ids || []).map(Number);
@@ -148,7 +157,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     if (allowedStores !== null && stores.some(id => !allowedStores.includes(id))) throw httpError("Selecciona tiendas asignadas a este equipo de Marketing.", 403);
     const result = await supabase.from("campanas_marketing").insert({
       validacion_id: validation.id, nombre: validation.nombre, creado_por: user.id,
-      descripcion: cleanText(d.descripcion) || null, rubros: cleanText(d.rubros),
+      descripcion: cleanText(d.descripcion) || null, rubros: campaignRubros(d.rubros),
       fecha_inicio: d.fecha_inicio, fecha_fin: d.fecha_fin,
       trabajadores_ids: people, tiendas_ids: stores,
       presupuesto_previsto: Number(validation.presupuesto),
@@ -160,12 +169,26 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     return result.data;
   }
 
+  async function validationDetails(d, user) {
+    requireFields(d, ["fecha_inicio", "fecha_fin"]);
+    const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+    if (!validDate(d.fecha_inicio) || !validDate(d.fecha_fin) || d.fecha_fin < d.fecha_inicio) throw httpError("Revisa las fechas de inicio y final de la campaña.", 400);
+    if (!Array.isArray(d.tiendas_ids) || !d.tiendas_ids.length || d.tiendas_ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0)) throw httpError("Selecciona al menos una tienda válida.", 400);
+    const stores = [...new Set(d.tiendas_ids.map(Number))];
+    const allowed = await marketingStoreIds(user);
+    if (allowed !== null && stores.some(id => !allowed.includes(id))) throw httpError("Selecciona tiendas asignadas a este equipo de Marketing.", 403);
+    const existing = await supabase.from("tiendas").select("id").in("id", stores);
+    if (existing.error) throw dbError(existing.error);
+    if (existing.data.length !== stores.length) throw httpError("Una de las tiendas seleccionadas no existe.", 400);
+    return { fecha_inicio: d.fecha_inicio, fecha_fin: d.fecha_fin, tiendas_ids: stores };
+  }
+
   async function updateMarketingValidation(event, user, id) {
     const d = bodyOf(event);
     requireFields(d, ["nombre", "descripcion", "presupuesto", "estado"]);
     if (!["aprobada", "cancelada", "pendiente"].includes(d.estado)) throw httpError("Selecciona Aprobado, Cancelado o Pendiente.", 400);
     if (!Number.isFinite(Number(d.presupuesto)) || Number(d.presupuesto) < 0) throw httpError("Revisa el presupuesto de la validación.", 400);
-    const result = await supabase.from("validaciones_marketing").update({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion),presupuesto:Number(d.presupuesto),estado:d.estado}).eq("id", Number(id)).eq("registrado_por", user.id).is("campana_id", null).select().maybeSingle();
+    const result = await supabase.from("validaciones_marketing").update({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion),presupuesto:Number(d.presupuesto),estado:d.estado,...await validationDetails(d,user)}).eq("id", Number(id)).eq("registrado_por", user.id).is("campana_id", null).select().maybeSingle();
     if (result.error) throw dbError(result.error);
     if (!result.data) throw httpError("La validación no existe o ya tiene una campaña registrada.", 409);
     return result.data;
@@ -182,7 +205,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
       if (!["aprobada", "cancelada", "pendiente"].includes(d.estado || "pendiente")) throw httpError("Selecciona Aprobado, Cancelado o Pendiente.", 400);
       requireFields(d,["nombre","descripcion","presupuesto"]);
       if (!Number.isFinite(Number(d.presupuesto)) || Number(d.presupuesto) < 0) throw httpError("Revisa el presupuesto de la validación.",400);
-      result=await supabase.from("validaciones_marketing").insert({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion),presupuesto:Number(d.presupuesto),estado:d.estado||"pendiente",registrado_por:user.id}).select().single();
+      result=await supabase.from("validaciones_marketing").insert({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion),presupuesto:Number(d.presupuesto),estado:d.estado||"pendiente",registrado_por:user.id,...await validationDetails(d,user)}).select().single();
     }else if(kind==="trainings"){
       requireFields(d,["titulo","fecha"]);const p=(d.personal_ids||[]).map(Number);for(const id of p)await assertMarketingPerson(user,id);result=await supabase.from("capacitaciones_marketing").insert({titulo:cleanText(d.titulo),descripcion:cleanText(d.descripcion)||null,fecha:d.fecha,instructor:cleanText(d.instructor)||null,estado:d.estado||"programada",personal_ids:p,creado_por:user.id}).select().single();
     }else if(kind==="warnings"){
@@ -190,7 +213,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     }else if(kind==="errors"){
       requireFields(d,["personal_id","tipo","error","fecha"]);await assertMarketingPerson(user,d.personal_id);result=await supabase.from("errores_marketing").insert({personal_id:Number(d.personal_id),tipo:d.tipo,error:cleanText(d.error),fecha:d.fecha,registrado_por:user.id}).select().single();
     }else if(kind==="campaigns"){
-      requireFields(d,["nombre","fecha_inicio","fecha_fin","rubros","presupuesto_previsto"]);const p=(d.trabajadores_ids||[]).map(Number);for(const id of p)await assertMarketingPerson(user,id);result=await supabase.from("campanas_marketing").insert({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion)||null,trabajadores_ids:p,tiendas_ids:(d.tiendas_ids||[]).map(Number),fecha_inicio:d.fecha_inicio,fecha_fin:d.fecha_fin,rubros:cleanText(d.rubros),presupuesto_previsto:Number(d.presupuesto_previsto),presupuesto_real:d.presupuesto_real===""||d.presupuesto_real==null?null:Number(d.presupuesto_real),estado_validacion:"pendiente",creado_por:user.id}).select().single();
+      requireFields(d,["nombre","fecha_inicio","fecha_fin","rubros","presupuesto_previsto"]);const p=(d.trabajadores_ids||[]).map(Number);for(const id of p)await assertMarketingPerson(user,id);result=await supabase.from("campanas_marketing").insert({nombre:cleanText(d.nombre),descripcion:cleanText(d.descripcion)||null,trabajadores_ids:p,tiendas_ids:(d.tiendas_ids||[]).map(Number),fecha_inicio:d.fecha_inicio,fecha_fin:d.fecha_fin,rubros:campaignRubros(d.rubros),presupuesto_previsto:Number(d.presupuesto_previsto),presupuesto_real:d.presupuesto_real===""||d.presupuesto_real==null?null:Number(d.presupuesto_real),estado_validacion:"pendiente",creado_por:user.id}).select().single();
     }else if(kind==="incidents"){
       requireFields(d,["tipo","descripcion"]);if(d.campana_id)await assertMarketingCampaign(user,d.campana_id);result=await supabase.from("incidencias_marketing").insert({tipo:d.tipo,tienda_id:d.tienda_id?Number(d.tienda_id):null,campana_id:d.campana_id?Number(d.campana_id):null,descripcion:cleanText(d.descripcion),estado:d.estado||"abierta",registrado_por:user.id}).select().single();
     }else if(kind==="deliverables"){
@@ -207,6 +230,16 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
   }
   async function marketingAttendance(user, event, method) {
     if (method === "GET") {
+      const { desde, hasta } = event.queryStringParameters || {};
+      if (desde || hasta) {
+        validateMarketingDate(desde); validateMarketingDate(hasta);
+        if (desde > hasta || Date.parse(hasta) - Date.parse(desde) > 366 * 86400000) throw httpError("Selecciona un intervalo válido de hasta 366 días.", 400);
+        const { data, error } = await readAllResult(supabase.from("asistencias_marketing")
+          .select("*,personal_marketing!inner(creado_por,nombres,apellidos)")
+          .eq("personal_marketing.creado_por", user.id).gte("fecha", desde).lte("fecha", hasta).order("fecha").order("id"));
+        if (error) throw dbError(error);
+        return data || [];
+      }
       const fecha = event.queryStringParameters?.fecha || todayISO(); validateMarketingDate(fecha);
       const {data,error}=await supabase.from("asistencias_marketing").select("*,personal_marketing!inner(creado_por)").eq("personal_marketing.creado_por",user.id).eq("fecha",fecha);
       if(error)throw dbError(error);return data;
@@ -236,5 +269,5 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     const {data,error}=await query.eq("id",Number(id)).eq("creado_por",user.id).select("id").single();if(error)throw dbError(error);return data;
   }
 
-  return { getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, marketingAttendance, changeMarketingStaff };
+  return { getMarketingStoreIds: marketingStoreIds, getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, marketingAttendance, changeMarketingStaff };
 }
