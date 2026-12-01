@@ -14,6 +14,15 @@ const compact = {
   rows: [[0, 0, 100, 18, 100, 0], [1, 0, 0, 18, 0, 30], [2, 1, 50, 18, 50, 0], [3, 1, 0, 18, 0, 20]],
 };
 
+test('reads series metadata without shifting category, description or brand', () => {
+  const current = { ...compact, products: compact.products.map(row => [...row.slice(0, 2), 'MODEL', ...row.slice(2)]) };
+  const result = storeTransferOpportunities(current, ['C']);
+  assert.equal(result.products[0].serie, 'MODEL');
+  assert.equal(result.products[0].category, 'CALZADO');
+  assert.equal(result.products[0].product, 'Otro');
+  assert.equal(result.products[0].brand, 'Marca');
+});
+
 test('store admin never receives other stores outgoing products even when they arrive at their store', () => {
   const result = storeTransferOpportunities(compact, ['B']);
   assert.deepEqual(result, { routes: [], products: [] });
@@ -47,4 +56,12 @@ test('joins real 90-day demand by store and product before filtering access', ()
 
 test('refuses to calculate 90-day transfers without the historical source', () => {
   assert.throws(() => calculateOpportunities(compact, ['B']), /90/);
+});
+
+test('server validates footwear routes by series and size', () => {
+  const row = (storeId, size, stockUnits, units90) => ({ storeId, serie: 'MODEL', size, stockUnits, goodUnits: stockUnits, units90, product: 'Shoe', line: 'CALZADO CABALLERO' });
+  const result = calculateOpportunities([], ['A'], [], [row('A','006',100,0), row('B','006',0,90), row('A','007',100,0), row('B','007',0,45)]);
+  assert.equal(result.routes.length, 2);
+  assert.notEqual(result.routes[0].productId, result.routes[1].productId);
+  assert.deepEqual(result.routes.map(route => route.suggested).sort((a,b) => a-b), [30,60]);
 });

@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import duckdb
+from transfer_size_data import transfer_size_data
 
 from project_paths import PROJECT_ROOT, CAPA2_DIR
 from runtime_config import cerrar_duckdb_seguro, configurar_duckdb, finalizar_proceso
@@ -1314,6 +1315,7 @@ def generar() -> dict:
         "stockProducts": producto_extremos,
         "sizeSales90": ventas_talla_90,
     }
+    resultado["transferSizes"] = transfer_size_data(conexion, stock, ventas, fecha_ancla_stock, fecha_corte)
     cerrar_duckdb_seguro(conexion)
     return resultado
 
@@ -1412,6 +1414,7 @@ def escribir(resultado: dict) -> None:
         stock_rangos_por_corte.setdefault(nombre, []).append(registro)
 
     archivos = {
+        "dashboard-transfer-sizes.json": resultado["transferSizes"],
         **{nombre: {"sizeSales90": compactar_registros(filas_mes, "sizeSales90")} for nombre, filas_mes in sorted(tallas_por_corte.items())},
         **{nombre: {"stockPriceRange": filas_mes} for nombre, filas_mes in sorted(stock_rangos_por_corte.items())},
         **{
@@ -1480,7 +1483,7 @@ def escribir(resultado: dict) -> None:
             clave: valor for clave, valor in resultado.items()
             if clave not in {
                 "predictiveRows", "monthlyPriceRange", "dailyStore", "dailyHourlySales", "sizeSales90", "stockPriceRange",
-                "sellerPerformance", "clientPerformance",
+                "sellerPerformance", "clientPerformance", "transferSizes",
             }
         },
         "hierarchyCatalog": [

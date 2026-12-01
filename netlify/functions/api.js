@@ -796,7 +796,7 @@ export async function handler(event) {
       return json(200, await commercialStoreGoals(user));
     }
     if (path === "/commercial/store-transfers" && method === "GET") {
-      return json(200, await commercialStoreTransfers(user));
+      return json(200, await commercialStoreTransfers(user, event.queryStringParameters?.view === "sizes"));
     }
     if (path === "/commercial/company-ranking" && method === "GET") {
       return json(200, await commercialCompanyRanking(user));
