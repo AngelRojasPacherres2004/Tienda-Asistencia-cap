@@ -1,4 +1,23 @@
-export async function fetchFacebookInsights(url, secretKey, request = fetch) {
+export async function fetchFacebookInsights(url, secretKey, request = fetch, meta = {}) {
+  if (meta.token && /^\d+$/.test(meta.pageId || "")) {
+    const endpoint = new URL(`https://graph.facebook.com/v26.0/${meta.pageId}`);
+    endpoint.searchParams.set("fields", "id,name,fan_count,followers_count");
+    const response = await request(endpoint.toString(), {
+      headers: { Authorization: `Bearer ${meta.token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || body.error) throw new Error(body.error?.code === 190
+      ? "El token de Meta no es válido o venció."
+      : "No se pudo consultar la página de Facebook. Revisa sus permisos de lectura.");
+    if (String(body.id) !== meta.pageId) throw new Error("Respuesta de Facebook no válida.");
+    return {
+      page: { id: String(body.id), name: body.name || "Página de Facebook",
+        followers: Number.isSafeInteger(body.followers_count) ? body.followers_count : null,
+        likes: Number.isSafeInteger(body.fan_count) ? body.fan_count : null },
+      fetchedAt: new Date().toISOString(),
+    };
+  }
   if (!url || !secretKey) throw new Error("Falta configurar la conexión con Supabase.");
   const endpoint = `${url.replace(/\/$/, "")}/functions/v1/facebook-insights`;
   const response = await request(endpoint, {

@@ -1,5 +1,10 @@
 import http from "node:http";
 import { gzipSync } from "node:zlib";
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
+
+// Server-only secrets; never included in frontend bundles or committed to Git.
+if (existsSync(".env.meta.local")) loadEnvFile(".env.meta.local");
 
 // This entry point is local-only; inherited Netlify context must not hide local report files.
 process.env.CONTEXT = "dev";

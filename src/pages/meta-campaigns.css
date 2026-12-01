@@ -1,0 +1,20 @@
+.meta-campaigns { min-width: 0; padding: 22px; margin-bottom: 20px; }
+.meta-campaigns header,.meta-campaigns footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; }
+.meta-campaigns h2 { margin:6px 0; }
+.meta-campaigns p,.meta-campaigns footer { color:var(--muted); font-size:13px; line-height:1.5; }
+.meta-campaigns__filters { display:grid; grid-template-columns:1fr 2fr 1fr; gap:14px; margin:20px 0; }
+.meta-campaigns__filters label { display:grid; gap:8px; min-width:0; font-size:13px; font-weight:600; }
+.meta-campaigns__filters input,.meta-campaigns__filters select { width:100%; min-width:0; padding:11px; border:1px solid var(--border); border-radius:10px; background:var(--panel); color:inherit; }
+.meta-campaigns__metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.meta-campaigns__metrics > div { display:grid; gap:8px; padding:16px; border:1px solid var(--border); border-radius:12px; }
+.meta-campaigns__metrics span { font-size:13px; color:var(--muted); }
+.meta-campaigns__metrics strong { font-size:22px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.meta-campaigns__table { overflow:auto; max-height:540px; margin:18px 0; border:1px solid var(--border); border-radius:12px; }
+.meta-campaigns table { width:100%; min-width:1100px; border-collapse:collapse; text-align:left; font-size:13px; }
+.meta-campaigns th,.meta-campaigns td { padding:14px 12px; border-bottom:1px solid var(--border); vertical-align:top; font-variant-numeric:tabular-nums; }
+.meta-campaigns th { background:var(--panel); position:sticky; top:0; white-space:nowrap; }
+.meta-campaigns td:first-child { min-width:250px; max-width:330px; overflow-wrap:anywhere; }
+.meta-campaigns td small { display:block; margin-top:6px; color:var(--muted); }
+.meta-campaigns__state { display:inline-block; padding:5px 8px; border-radius:12px; background:#e7edf4; color:#24486e; white-space:nowrap; }
+.meta-campaigns__state[data-state="ACTIVE"] { background:#d9f1e4; color:#176040; }
+@media(max-width:650px) { .meta-campaigns { padding:16px; } .meta-campaigns__filters { grid-template-columns:1fr; } .meta-campaigns__metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .meta-campaigns__metrics strong { font-size:19px; } }
