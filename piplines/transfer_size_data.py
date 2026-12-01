@@ -40,9 +40,11 @@ def transfer_size_data(connection, stock: str, sales: str, cutoff: date,
             SELECT tienda_id, {sql_clave('serie')} series_key,
                 RIGHT(TRIM(CAST(codigo_nissei AS VARCHAR)), 3) size,
                 MIN(UPPER(TRIM(serie))) serie, MAX(descripcion) product,
-                MAX(marca) brand, MAX(linea) line,
+                MAX(marca) brand, MAX(linea) line, MIN(TRIM(CAST(codigo_nissei AS VARCHAR))) product_code,
                 SUM(cantidad) stock_units,
-                SUM(CASE WHEN estado_grupo = 'BUENO' THEN cantidad ELSE 0 END) good_units
+                SUM(CASE WHEN estado_grupo = 'BUENO' THEN cantidad ELSE 0 END) good_units,
+                SUM(CASE WHEN estado_grupo = 'MERMA' THEN cantidad ELSE 0 END) merma_units,
+                SUM(CASE WHEN estado_grupo = 'DESMEDRO' THEN cantidad ELSE 0 END) desmedro_units
             FROM {stock}
             WHERE UPPER(TRIM(rubro)) = 'CALZADO'
                 AND LENGTH(TRIM(CAST(codigo_nissei AS VARCHAR))) = 14
@@ -52,7 +54,7 @@ def transfer_size_data(connection, stock: str, sales: str, cutoff: date,
             SELECT tienda_id, {sql_clave('serie')} series_key,
                 RIGHT(TRIM(CAST(codigo_nissei AS VARCHAR)), 3) size,
                 MIN(UPPER(TRIM(serie))) serie, MAX(descripcion) product,
-                MAX(marca) brand, MAX(linea) line, SUM(cantidad) units90
+                MAX(marca) brand, MAX(linea) line, MIN(TRIM(CAST(codigo_nissei AS VARCHAR))) product_code, SUM(cantidad) units90
             FROM sales_rows
             WHERE UPPER(TRIM(rubro)) = 'CALZADO'
                 AND LENGTH(TRIM(CAST(codigo_nissei AS VARCHAR))) = 14
@@ -65,18 +67,43 @@ def transfer_size_data(connection, stock: str, sales: str, cutoff: date,
                 COALESCE(st.series_key, v.series_key) series_key,
                 COALESCE(st.size, v.size) size, COALESCE(st.serie, v.serie) serie,
                 COALESCE(st.product, v.product) product, COALESCE(st.brand, v.brand) brand,
-                COALESCE(st.line, v.line) line,
+                COALESCE(st.line, v.line) line, COALESCE(st.product_code, v.product_code) AS "productCode",
                 COALESCE(st.stock_units, 0)::DOUBLE AS "stockUnits",
                 COALESCE(st.good_units, 0)::DOUBLE AS "goodUnits",
+                COALESCE(st.merma_units, 0)::DOUBLE AS "mermaStockUnits",
+                COALESCE(st.desmedro_units, 0)::DOUBLE AS "desmedroStockUnits",
                 COALESCE(v.units90, 0)::DOUBLE AS "units90"
             FROM st FULL OUTER JOIN v USING (tienda_id, series_key, size)
         )
-        SELECT "storeId", MIN(serie) OVER (PARTITION BY series_key) serie,
-            size, product, brand, line, "stockUnits", "goodUnits", "units90"
+        SELECT series_key, "storeId", MIN(serie) OVER (PARTITION BY series_key) serie,
+            size, product, brand, line, "productCode", "stockUnits", "goodUnits", "mermaStockUnits", "desmedroStockUnits", "units90"
         FROM merged ORDER BY 2, 3, 1
     """)
     names = [column[0] for column in cursor.description]
     rows = [dict(zip(names, row)) for row in cursor.fetchall()]
+    stock_columns = {row[0] for row in connection.execute(f'DESCRIBE SELECT * FROM {stock}').fetchall()}
+    if 'fecha_origen' in stock_columns:
+        details = connection.execute(f"""
+            SELECT tienda_id, {sql_clave('serie')} series_key,
+                RIGHT(TRIM(CAST(codigo_nissei AS VARCHAR)), 3) size,
+                estado_grupo, strftime(fecha_origen, '%Y-%m') origin,
+                CASE WHEN fecha_origen <= DATE '{cutoff.isoformat()}'
+                    THEN date_diff('month', fecha_origen, DATE '{cutoff.isoformat()}') END age,
+                SUM(cantidad)::DOUBLE units
+            FROM {stock}
+            WHERE UPPER(TRIM(rubro)) = 'CALZADO'
+                AND LENGTH(TRIM(CAST(codigo_nissei AS VARCHAR))) = 14
+                AND {valid_series('serie')}
+            GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 5 NULLS LAST, 4
+        """).fetchall()
+        grouped = {}
+        for store, series_key, size, state, origin, age, units in details:
+            grouped.setdefault((store, series_key, size), []).append(
+                {'state': state, 'originMonth': origin, 'ageMonths': age, 'units': units})
+        for row in rows:
+            row['stockOrigins'] = grouped.get((row['storeId'], row['series_key'], row['size']), [])
+    for row in rows:
+        row.pop('series_key', None)
     return {'metadata': {'stockCutoff': cutoff.isoformat(),
                          'salesCutoff': min(cutoff, sales_cutoff).isoformat(),
                          'grain': 'series-size-store'}, 'rows': rows}

@@ -497,7 +497,8 @@ export function createCommercialDomain({ supabase, commercialAccess, dbError, ht
     }));
     const predictiveBytes = Buffer.concat(predictiveChunks);
     const predictivePayload = JSON.parse((predictiveParts.every(part => part.encoding === 'gzip') ? gunzipSync(predictiveBytes) : predictiveBytes).toString('utf8'));
-    const value = storeTransferOpportunities(payload.stockCompact || payload.stockProducts, access.storeIds, predictivePayload.predictiveCompact);
+    const sizeDetail = await commercialStoreTransfers(sessionUser, true);
+    const value = storeTransferOpportunities(payload.stockCompact || payload.stockProducts, access.storeIds, predictivePayload.predictiveCompact, sizeDetail.rows);
     const ranking = await commercialCompanyRanking(sessionUser);
     const involved = new Set(value.routes.flatMap(row => [row.source, row.destination]));
     return { ...value, stores: ranking.stores.filter(store => involved.has(store.storeId)) };

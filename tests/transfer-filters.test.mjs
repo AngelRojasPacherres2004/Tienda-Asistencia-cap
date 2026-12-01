@@ -1,3 +1,4 @@
+import { transferSizeProducts } from '../shared/transfer-size-matrix.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ const signal = initial => {
   return get;
 };
 const exports = {};
-vm.runInNewContext(code, { exports, signal, computed: fn => fn, stockTransfers, transferTotals, resolveProductSize, dashboardNumberFormat });
+vm.runInNewContext(code, { exports, signal, computed: fn => fn, stockTransfers, transferTotals, transferSizeProducts, resolveProductSize, dashboardNumberFormat });
 const product = (storeId, stockUnits, units30, productId = 'P1', brand = 'ADIDAS', category = 'TEXTIL') => ({ storeId, stockUnits, goodUnits: stockUnits, units30, units90: units30 * 3, productId, product: productId === 'P1' ? 'Polo caballero' : 'Zapatilla', brand, category, line: category === 'TEXTIL' ? 'ROPA CABALLERO' : 'CALZADO CABALLERO' });
 function fixture() {
   const subject = new exports.Subject();
@@ -148,6 +149,10 @@ test('store filter keeps only the origin and preserves all eligible destinations
 
 test('summary covers all filtered pages and page is clamped when filters reduce the list', () => {
   const subject = fixture();
+  /*subject.transferSizeData.set({ rows: [
+    { storeId: 'A', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 80, goodUnits: 80, units90: 0 },
+    { storeId: 'B', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 0, goodUnits: 0, units90: 60 }
+  ], sourceStoreIds: ['A', 'B', 'C'], stores: [] });*/
   subject.stockProductsData = () => Array.from({ length: 17 }, (_, i) => [product('A', 100, 0, `P${i}`), product('B', 0, 20, `P${i}`)]).flat();
   assert.equal(subject.transferPageRows().length, 15);
   subject.transferPage.set(1);
@@ -173,6 +178,10 @@ test('matrix groups a product and origin with all eligible destinations', () => 
 
 test('matrix retains Nissei codes and keeps identical product names separate', () => {
   const subject = fixture();
+  /*subject.transferSizeData.set({ rows: [
+    { storeId: 'A', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 80, goodUnits: 80, units90: 0 },
+    { storeId: 'B', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 0, goodUnits: 0, units90: 60 }
+  ], sourceStoreIds: ['A', 'B', 'C'], stores: [] });*/
   subject.stockProductsData = () => ['P1', 'P2'].flatMap(id => [
     { ...product('A', 20, 0, id), product: 'Same name', productCode: id === 'P1' ? '000123' : '000124' },
     { ...product('B', 0, 30, id), product: 'Same name', productCode: id === 'P1' ? '000123' : '000124' },
@@ -191,6 +200,10 @@ test('all inventory categories can be selected with their own lines, brands and 
       .map(row => ({ ...row, line: `Línea ${category}` })));
   }
   rows.push(product('OUTSIDE', 100, 0, 'OUT', 'Externa', 'SOLO FUERA DEL ALCANCE'));
+  /*subject.transferSizeData.set({ rows: [
+    { storeId: 'A', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 80, goodUnits: 80, units90: 0 },
+    { storeId: 'B', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 0, goodUnits: 0, units90: 60 }
+  ], sourceStoreIds: ['A', 'B', 'C'], stores: [] });*/
   subject.stockProductsData = () => rows;
   assert.deepEqual(Array.from(subject.transferRubros()), ['CALZADO', 'FERRETERÍA', 'HOGAR', 'TECNOLOGÍA', 'TEXTIL']);
   for (const category of ['HOGAR', 'TECNOLOGÍA', 'FERRETERÍA']) {
@@ -207,6 +220,10 @@ test('all inventory categories can be selected with their own lines, brands and 
 
 test('best destination prioritizes coverage then demand and expansion can be toggled', () => {
   const subject = fixture();
+  /*subject.transferSizeData.set({ rows: [
+    { storeId: 'A', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 80, goodUnits: 80, units90: 0 },
+    { storeId: 'B', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 0, goodUnits: 0, units90: 60 }
+  ], sourceStoreIds: ['A', 'B', 'C'], stores: [] });*/
   subject.stockProductsData = () => [product('A', 100, 0), product('B', 0, 10), product('C', 0, 30)];
   const row = subject.transferMatrixRows()[0];
   assert.equal(row.best.destination, 'C');
@@ -223,6 +240,10 @@ test('best destination prioritizes coverage then demand and expansion can be tog
 test('size filter matches canonical sizes and keeps missing sizes explicit', () => {
   const subject = fixture();
   subject.transferRubro.set('TEXTIL');
+  /*subject.transferSizeData.set({ rows: [
+    { storeId: 'A', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 80, goodUnits: 80, units90: 0 },
+    { storeId: 'B', serie: 'MODEL', size: '006', product: 'Zapatilla', brand: 'NIKE', line: 'CALZADO CABALLERO', stockUnits: 0, goodUnits: 0, units90: 60 }
+  ], sourceStoreIds: ['A', 'B', 'C'], stores: [] });*/
   subject.stockProductsData = () => [
     ...['A', 'B'].map(store => ({ ...product(store, store === 'A' ? 100 : 0, store === 'A' ? 0 : 20, 'P1'), productCode: '1234567890100M' })),
     ...['A', 'B'].map(store => ({ ...product(store, store === 'A' ? 100 : 0, store === 'A' ? 0 : 20, 'P2', 'ADIDAS', 'TEXTIL'), productCode: '1234567890100L' })),
@@ -283,4 +304,42 @@ test('sales and stock chart do not read or calculate transfer data', () => {
   subject.sizeChartRows();
   assert.equal(loads, 1);
   assert.equal(calls, 1);
+});
+
+test('series filter keeps only matching products and resets', () => {
+  const subject = fixture();
+  const products = subject.transferProducts().map((row, index) => ({ ...row, serie: index % 2 ? 'SERIE B' : 'SERIE A' }));
+  subject.transferProducts = () => products;
+  subject.transferSerie.set('SERIE A');
+  assert.ok(subject.transferFilteredProducts().length > 0);
+  assert.ok(subject.transferFilteredProducts().every(row => row.serie === 'SERIE A'));
+  subject.resetTransferFilters();
+  assert.equal(subject.transferSerie(), '');
+  assert.equal(subject.transferFilteredProducts().length, products.length);
+});
+
+test('footwear list calculates each series and size independently', () => {
+  const subject = fixture();
+  const row = (storeId, size, goodUnits, units90) => ({ storeId, serie: 'MODEL', size, goodUnits, stockUnits: goodUnits, units90, product: 'Shoe', line: 'CALZADO CABALLERO', brand: 'NIKE' });
+  subject.transferSizeData.set({ rows: [row('A','006',100,0), row('B','006',0,90), row('A','007',1,90), row('B','007',80,0)], sourceStoreIds: ['A'], stores: [] });
+  subject.transferRubro.set('CALZADO');
+  const routes = subject.transferRecommendations();
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].source, 'A');
+  assert.equal(routes[0].productCode.slice(-3), '006');
+  assert.equal(routes[0].suggested, 60);
+  assert.equal(subject.transferProducts().filter(row => row.category === 'CALZADO').length, 4);
+});
+
+test('typed series filters partial values regardless of case and surrounding spaces', () => {
+  const subject = fixture();
+  const products = subject.transferProducts().map((row, index) => ({ ...row, serie: index % 2 ? 'OTHER' : 'ABC10000101' }));
+  subject.transferProducts = () => products;
+  subject.transferSerie.set('  abc100  ');
+  assert.ok(subject.transferFilteredProducts().length > 0);
+  assert.ok(subject.transferFilteredProducts().every(row => row.serie === 'ABC10000101'));
+  subject.transferSerie.set('missing');
+  assert.equal(subject.transferFilteredProducts().length, 0);
+  subject.transferSerie.set('   ');
+  assert.equal(subject.transferFilteredProducts().length, products.length);
 });

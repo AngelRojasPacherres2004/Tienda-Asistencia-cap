@@ -1,3 +1,4 @@
+import { transferSizeProducts } from '../../shared/transfer-size-matrix.js';
 import { rankingRelativeScore, rankingMetricShare } from "../../shared/rankingPresentation.js";
 import { Injectable, OnInit, computed, effect, inject, signal } from './reactivity-react';
 import type { EChartsOption } from 'echarts';
@@ -2227,7 +2228,7 @@ export class CommercialDashboardController implements OnInit {
   }
 
   readonly transferVisual = signal('list');
-  readonly transferSizeData = signal<unknown>(null);
+  readonly transferSizeData = signal<{ rows: Array<{ storeId: string; serie: string; size: string; product: string; brand: string; line: string; stockUnits: number; goodUnits: number; units90: number }>; stores: Store[]; sourceStoreIds: string[] } | null>(null);
   readonly transferSizeBusy = signal(false);
   readonly transferSizeError = signal('');
   private async loadTransferSizeMatrix(): Promise<void> {
@@ -2239,9 +2240,9 @@ export class CommercialDashboardController implements OnInit {
         ? await this.cloud.transferSizeMatrix(signal)
         : { ...(await this.loadDetail<{ rows: unknown[]; metadata: unknown }>('dashboard-transfer-sizes.json', signal)),
             stores: this.predictiveStoreOptions().filter(store => store.isStore),
-            sourceStoreIds: this.cloud.accessProfile()?.stores || [] };
+            sourceStoreIds: this.cloud.accessProfile()?.stores || this.predictiveStoreOptions().filter(store => store.isStore).map(store => store.storeId) };
       signal.throwIfAborted();
-      this.transferSizeData.set(data);
+      this.transferSizeData.set(data as NonNullable<ReturnType<typeof this.transferSizeData>>);
     } catch (error) {
       if (!signal.aborted) this.transferSizeError.set(error instanceof Error ? error.message : 'No se pudo cargar el detalle por talla.');
     } finally { if (!signal.aborted) this.transferSizeBusy.set(false); }
@@ -2259,6 +2260,7 @@ export class CommercialDashboardController implements OnInit {
       rubro: this.transferRubro(), rubros: this.transferRubros().map(value => ({ value, label: value })),
       sizeSystem: this.transferSizeSystem(), size: this.transferSize(), sizes: this.transferSizes().map(value => ({ value, label: value })),
       line: this.transferLine(), lines: this.transferLines().map(value => ({ value, label: value })),
+      serie: this.transferSerie(), series: this.transferSeries().map(value => ({ value, label: value })),
       brand: this.transferBrand(), brands: this.transferBrands().map(value => ({ value, label: value })),
       store: this.transferStore(), stores: this.transferStores()
         .filter(store => this.storeTransferRoutes() === null || this.storeTransferRoutes()!.some(route => route.source === store.storeId))
@@ -2278,6 +2280,7 @@ export class CommercialDashboardController implements OnInit {
         key: row.key, open: this.transferExpandedRow() === row.key,
         productTitle: `${row.origin.category === 'CALZADO' && row.origin.serie ? `Serie: ${row.origin.serie}\n` : ''}Código: ${row.origin.productCode || 'No disponible'}\n${row.origin.brand} / ${row.origin.category}`,
         product: row.origin.product,
+        serie: this.transferProducts().find(product => product.productId === row.origin.productId)?.serie || 'Sin serie',
         size: row.origin.category === 'CALZADO' || row.origin.category === 'TEXTIL' ? this.transferSizeLabel(row.origin) : '',
         sourceName: row.origin.sourceName, sourceStock: this.number(row.origin.sourceStock),
         sourceSales: this.number(row.origin.sourceSales),
@@ -2331,15 +2334,17 @@ export class CommercialDashboardController implements OnInit {
     else if (type === 'row' && typeof value === 'string') this.toggleTransferRow(value);
     else if (type === 'page' && value != null) this.transferPage.set(Number(value));
     else if (type === 'rubro' && typeof value === 'string') {
-      this.transferRubro.set(value); this.transferLine.set(''); this.transferBrand.set(''); this.transferSize.set(''); this.transferPage.set(0);
+      this.transferSerie.set(''); this.transferRubro.set(value); this.transferLine.set(''); this.transferBrand.set(''); this.transferSize.set(''); this.transferPage.set(0);
     } else if (type === 'size-system' && (value === 'USA' || value === 'EUR')) {
       this.transferSizeSystem.set(value); this.transferSize.set(''); this.transferPage.set(0);
     } else if (type === 'size' && typeof value === 'string') {
       this.transferSize.set(value); this.transferExpandedRow.set(''); this.transferPage.set(0);
     } else if (type === 'line' && typeof value === 'string') {
-      this.transferLine.set(value); this.transferBrand.set(''); this.transferSize.set(''); this.transferPage.set(0);
+      this.transferSerie.set(''); this.transferLine.set(value); this.transferBrand.set(''); this.transferSize.set(''); this.transferPage.set(0);
+    } else if (type === 'serie' && typeof value === 'string') {
+      this.transferSerie.set(value); this.transferExpandedRow.set(''); this.transferPage.set(0);
     } else if (type === 'brand' && typeof value === 'string') {
-      this.transferBrand.set(value); this.transferSize.set(''); this.transferPage.set(0);
+      this.transferSerie.set(''); this.transferBrand.set(value); this.transferSize.set(''); this.transferPage.set(0);
     } else if (type === 'store' && typeof value === 'string') { this.transferStore.set(value); this.transferPage.set(0); }
     else if (type === 'priority' && typeof value === 'string') { this.transferPriority.set(value); this.transferPage.set(0); }
     else if (type === 'search' && typeof value === 'string') { this.transferSearch.set(value); this.transferPage.set(0); }
@@ -3252,7 +3257,7 @@ export class CommercialDashboardController implements OnInit {
       `Ventas destino 90D: ${this.number(route.destinationSales)} und`,
       `Cobertura destino: ${this.number(route.destinationDays)} días`,
       `Prioridad: ${route.critical ? 'Crítico' : 'Alerta'}`,
-      'Se prioriza menor cobertura y luego mayores ventas en 30 días.',
+      'Se prioriza menor cobertura y luego mayores ventas en 90 días.',
     ].join('\n');
   }
   transferSizeLabel(row: { productCode?: string; category?: string; line?: string; product?: string }): string {
@@ -3262,6 +3267,7 @@ export class CommercialDashboardController implements OnInit {
   }
   readonly transferLine = signal('');
   readonly transferBrand = signal('');
+  readonly transferSerie = signal('');
   readonly transferStore = signal('');
   readonly transferSearch = signal('');
   readonly transferPriority = signal('');
@@ -3389,11 +3395,15 @@ export class CommercialDashboardController implements OnInit {
   readonly storeTransferRoutes = signal<ReturnType<typeof stockTransfers> | null>(null);
   readonly storeTransferStores = signal<Store[]>([]);
   readonly transferProducts = computed(() => {
-    if (this.storeTransferRoutes() !== null) return this.stockTransferProductsData();
-    const ids = new Set(this.predictiveStoreOptions().filter(store => store.isStore).map(store => store.storeId));
+    const sizeData = this.transferSizeData();
+    if (this.storeTransferRoutes() !== null && !sizeData) return this.stockTransferProductsData();
+    const ids = new Set((sizeData?.stores.length ? sizeData.stores : this.predictiveStoreOptions()).filter(store => store.isStore).map(store => store.storeId));
     const products = this.stockTransfersLoaded() ? this.stockTransferProductsData()
       : this.stockDetailLoaded() ? this.stockProductsData() : this.stockTransferProductsData();
-    return products.filter(row => ids.has(row.storeId));
+    const combined: ProductRow[] = sizeData
+      ? [...products.filter(row => row.category !== 'CALZADO'), ...transferSizeProducts(sizeData.rows)]
+      : products;
+    return combined.filter(row => ids.has(row.storeId));
   });
   readonly transferRubros = computed(() => [...new Set(this.transferProducts()
     .map(row => row.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')));
@@ -3425,19 +3435,25 @@ export class CommercialDashboardController implements OnInit {
     }
     return [...options].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
   });
+  readonly transferSeries = computed(() => [...new Set(this.transferProducts()
+    .filter(row => (!this.transferRubro() || row.category === this.transferRubro())
+      && (!this.transferLine() || row.line === this.transferLine())
+      && (!this.transferBrand() || row.brand === this.transferBrand()))
+    .map(row => row.serie || '').filter(Boolean))].sort());
   readonly transferFilteredProducts = computed(() => {
     const query = this.normalized(this.transferSearch());
     const sizeLabels = this.transferSize() ? this.transferSizeLabels() : null;
     return this.transferProducts().filter(row => (!this.transferRubro() || row.category === this.transferRubro())
       && (!this.transferLine() || row.line === this.transferLine())
       && (!this.transferBrand() || row.brand === this.transferBrand())
+      && (!this.transferSerie().trim() || this.normalized(row.serie || '').includes(this.normalized(this.transferSerie().trim())))
       && (!this.transferSize() || sizeLabels?.get(row.productId) === this.transferSize())
       && (!query || this.normalized(`${row.productCode || ''} ${row.serie || ''} ${row.productId} ${row.product} ${row.brand}`).includes(query)));
   });
   readonly transferAllRecommendations = computed(() => {
     const names = new Map(this.transferStores().map(store => [store.storeId, store.alias || store.store]));
     const selected = new Set(this.transferFilteredProducts().map(row => JSON.stringify([row.productId, row.storeId])));
-    const scoped = this.storeTransferRoutes()?.filter(row => selected.has(JSON.stringify([row.productId, row.source])) && selected.has(JSON.stringify([row.productId, row.destination])));
+    const scoped = (this.transferSizeData() ? null : this.storeTransferRoutes())?.filter(row => selected.has(JSON.stringify([row.productId, row.source])) && selected.has(JSON.stringify([row.productId, row.destination])));
     const routes = scoped ?? (typeof Worker === 'undefined' ? stockTransfers(this.transferFilteredProducts(), 60, 90, false)
       : this.transferWorkerRoutes() || []);
     return routes.map(row => ({ ...row, sourceName: names.get(row.source) || row.source,
@@ -3445,7 +3461,7 @@ export class CommercialDashboardController implements OnInit {
   });
   private readonly stockTransferCalculationEffect = effect(onCleanup => {
     if (this.expandedChart() !== 'stock-transfers' && !this.transferModuleActive()) return;
-    if (this.storeTransferRoutes() !== null) {
+    if (this.storeTransferRoutes() !== null && !this.transferSizeData()) {
       this.transferBusy.set(false);
       this.transferCalculationError.set('');
       return;
@@ -3482,6 +3498,7 @@ export class CommercialDashboardController implements OnInit {
     onCleanup(() => { clearTimeout(timer); worker?.terminate(); });
   });
   readonly transferRecommendations = computed(() => this.transferAllRecommendations().filter(row =>
+    (!this.transferSizeData() || this.transferSizeData()!.sourceStoreIds.includes(row.source)) &&
     (!this.transferPriority() || (this.transferPriority() === 'CRITICAL' ? row.critical : !row.critical))
     && (!this.transferStore() || row.source === this.transferStore())));
   readonly transferSummary = computed(() => transferTotals(this.transferFilteredProducts(), this.transferRecommendations(),
@@ -3610,7 +3627,7 @@ export class CommercialDashboardController implements OnInit {
   resetTransferFilters(): void {
     this.transferExpandedRow.set('');
     this.transferSize.set('');
-    this.transferRubro.set(''); this.transferLine.set(''); this.transferBrand.set(''); this.transferStore.set('');
+    this.transferSerie.set(''); this.transferRubro.set(''); this.transferLine.set(''); this.transferBrand.set(''); this.transferStore.set('');
     this.transferSearch.set(''); this.transferPriority.set(''); this.transferPage.set(0);
   }
   openSizeTransfers(): void {
@@ -6018,8 +6035,10 @@ export class CommercialDashboardController implements OnInit {
   retryStockTransfers(): void { void this.ensureStockTransfers(); }
 
   private async ensureStockTransfers(): Promise<void> {
-    if (this.stockTransfersLoaded() || this.stockTransfersPromise) return this.stockTransfersPromise;
     this.stockTransfersError.set('');
+    if (!this.transferSizeData()) await this.loadTransferSizeMatrix();
+    if (!this.transferSizeData()) { this.stockTransfersError.set(this.transferSizeError() || 'No se pudo cargar el detalle por talla.'); return; }
+    if (this.stockTransfersLoaded() || this.stockTransfersPromise) return this.stockTransfersPromise;
     const signal = this.sectionLoads.signal;
     let promise!: Promise<void>;
     promise = (async () => {

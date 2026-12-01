@@ -57,3 +57,11 @@ test('joins real 90-day demand by store and product before filtering access', ()
 test('refuses to calculate 90-day transfers without the historical source', () => {
   assert.throws(() => calculateOpportunities(compact, ['B']), /90/);
 });
+
+test('server validates footwear routes by series and size', () => {
+  const row = (storeId, size, stockUnits, units90) => ({ storeId, serie: 'MODEL', size, stockUnits, goodUnits: stockUnits, units90, product: 'Shoe', line: 'CALZADO CABALLERO' });
+  const result = calculateOpportunities([], ['A'], [], [row('A','006',100,0), row('B','006',0,90), row('A','007',100,0), row('B','007',0,45)]);
+  assert.equal(result.routes.length, 2);
+  assert.notEqual(result.routes[0].productId, result.routes[1].productId);
+  assert.deepEqual(result.routes.map(route => route.suggested).sort((a,b) => a-b), [30,60]);
+});

@@ -213,3 +213,10 @@
 .size-state-excess { background:#dbeafe; color:#1e40af; }
 .size-state-healthy { background:#fff; color:#334155; }
 .size-state-missing { background:#f1f5f9; color:#64748b; }
+
+.transfer-state-dialog { width: min(460px, calc(100vw - 40px)); max-height: 80vh; overflow: auto; padding: 24px; border: 1px solid #cbd5e1; border-radius: 14px; color: #172033; background: white; box-shadow: 0 20px 70px #0f172a40; }
+.transfer-state-dialog::backdrop { background: #0f172a80; }
+.transfer-state-dialog table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+.transfer-state-dialog th, .transfer-state-dialog td { padding: 10px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+
+.transfer-state-dialog { width: min(680px, calc(100vw - 40px)); }

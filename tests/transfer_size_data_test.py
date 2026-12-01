@@ -44,9 +44,27 @@ class TransferSizeDataTest(unittest.TestCase):
         self.assertEqual(rows['A', '004']['units90'], 3)
         self.assertEqual(rows['A', '005']['stockUnits'], 10)
         self.assertEqual(rows['A', '005']['goodUnits'], 8)
+        self.assertEqual(rows['A', '005']['mermaStockUnits'], 2)
+        self.assertEqual(rows['A', '005']['desmedroStockUnits'], 0)
         self.assertEqual(rows['A', '005']['units90'], 7)
         self.assertEqual(rows['B', '005']['stockUnits'], 0)
         self.assertEqual(rows['B', '005']['units90'], 9)
+
+    def test_unsellable_only_positions_remain_visible(self):
+        self.con.execute("INSERT INTO stock VALUES ('C','VN000EE3W00','00000000000007','Shoe','VANS','CABALLERO','CALZADO',5,'DESMEDRO')")
+        row = self.build()['C', '007']
+        self.assertEqual(row['stockUnits'], 5)
+        self.assertEqual(row['goodUnits'], 0)
+        self.assertEqual(row['desmedroStockUnits'], 5)
+
+    def test_origin_months_stay_separate_by_state_and_reconcile_to_total(self):
+        self.con.execute('ALTER TABLE stock ADD COLUMN fecha_origen DATE')
+        self.con.execute("UPDATE stock SET fecha_origen = CASE WHEN estado_grupo = 'MERMA' THEN DATE '2023-04-01' ELSE DATE '2026-08-01' END")
+        row = self.build()['A', '005']
+        self.assertEqual(sum(part['units'] for part in row['stockOrigins']), row['stockUnits'])
+        self.assertEqual(row['stockOrigins'][0], {'state': 'MERMA', 'originMonth': '2023-04', 'ageMonths': 43, 'units': 2})
+        self.assertEqual(row['stockOrigins'][1]['ageMonths'], 3)
+        self.assertEqual(self.build()['B', '005']['stockOrigins'], [])
 
     def test_older_sales_resolve_series_by_exact_code(self):
         self.con.execute('CREATE TABLE legacy AS SELECT * EXCLUDE(serie) FROM sales')

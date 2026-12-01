@@ -26,3 +26,26 @@ test('does not recommend stores without sales or treat missing data as a stockou
   assert.equal(matrix[0].cells[2].state, 'missing');
   assert.deepEqual(transferSizeMatrix([{ ...position('A', '006', 100, 0), serie: 'S/C' }], 'S/C', stores, ['A']), []);
 });
+
+test('keeps all stock states without recommending damaged units', () => {
+  const matrix = transferSizeMatrix([
+    { ...position('A', '006', 0, 0), stockUnits: 9, mermaStockUnits: 4, desmedroStockUnits: 5 },
+    position('B', '006', 0, 90)
+  ], 'MODEL', stores, ['A']);
+  const cell = matrix[0].cells[0];
+  assert.equal(cell.stock, 9);
+  assert.equal(cell.merma, 4);
+  assert.equal(cell.desmedro, 5);
+  assert.equal(cell.statesKnown, true);
+  assert.equal(matrix[0].best, '');
+  assert.equal(matrix[0].cells[1].statesKnown, false);
+});
+
+test('state popup retains stock origins and explicitly marks legacy data', () => {
+  const origin = { state: 'MERMA', originMonth: '2023-04', ageMonths: 43, units: 2 };
+  const rows = [{ ...position('A', '006', 3, 0), stockUnits: 5, stockOrigins: [origin] }, position('B', '006', 0, 90)];
+  const cells = transferSizeMatrix(rows, 'MODEL', stores, ['A'])[0].cells;
+  assert.deepEqual(cells[0].stockOrigins, [origin]);
+  assert.equal(cells[0].originsKnown, true);
+  assert.equal(cells[1].originsKnown, false);
+});

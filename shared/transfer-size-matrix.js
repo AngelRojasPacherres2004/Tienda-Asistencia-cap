@@ -9,9 +9,14 @@ export function transferSizeMatrix(rows, serie, stores, sourceIds, source = '') 
   for (const row of rows) {
     if (!validTransferSeries(row.serie) || row.serie !== serie || !/^[0-9A-Z]{3}$/.test(row.size)) continue;
     const key = JSON.stringify([row.size, row.storeId]);
-    const entry = positions.get(key) || { size: row.size, storeId: row.storeId, stock: 0, good: 0, sales: 0 };
+    const entry = positions.get(key) || { size: row.size, storeId: row.storeId, stock: 0, good: 0, merma: 0, desmedro: 0, statesKnown: true, stockOrigins: [], originsKnown: true, sales: 0 };
     entry.stock += Number(row.stockUnits) || 0;
     entry.good += Number(row.goodUnits) || 0;
+    entry.merma += Number(row.mermaStockUnits) || 0;
+    entry.desmedro += Number(row.desmedroStockUnits) || 0;
+    entry.statesKnown = entry.statesKnown && row.mermaStockUnits != null && row.desmedroStockUnits != null;
+    entry.originsKnown = entry.originsKnown && Array.isArray(row.stockOrigins);
+    entry.stockOrigins.push(...(row.stockOrigins || []));
     entry.sales += Number(row.units90) || 0;
     positions.set(key, entry);
   }
@@ -39,4 +44,12 @@ export function transferSizeMatrix(rows, serie, stores, sourceIds, source = '') 
     if (best) best.state = 'best';
     return { size, cells, best: best?.storeId || '', total: cells.reduce((sum, cell) => sum + (cell.stock || 0), 0) };
   });
+}
+
+// Use the same series/size identity as the matrix for list opportunities.
+export function transferSizeProducts(rows) {
+  return rows.filter(row => validTransferSeries(row.serie) && /^[0-9A-Z]{3}$/.test(row.size)).map(row => ({
+    ...row, productId: JSON.stringify(['series-size', row.serie, row.size]),
+    productCode: row.productCode || `00000000000${row.size}`, category: 'CALZADO', subline: '', units30: 0,
+  }));
 }
