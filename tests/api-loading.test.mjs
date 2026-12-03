@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { api, clearApiCache, setStoreContext } from '../src/lib/api.js';
 
+test('un fallo de conexión al guardar explica cómo evitar un registro duplicado', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  try {
+    await assert.rejects(api('/incidencias', { method: 'POST', body: {} }), /Revisa la lista antes de volver a enviarlo/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearApiCache();
+  }
+});
+
 const jsonResponse = (payload, status = 200) => new Response(JSON.stringify(payload), {
   status,
   headers: { 'Content-Type': 'application/json' },

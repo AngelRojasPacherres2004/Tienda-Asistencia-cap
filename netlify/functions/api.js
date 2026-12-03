@@ -1,3 +1,4 @@
+import { databaseErrorResponse } from "../lib/database-errors.js";
 import { createSecurityAppDomain } from "../domains/security-app.js";
 import { createSecurityLogsDomain } from "../domains/security-logs.js";
 import { createMarketingSalesDomain } from "../domains/marketing-sales.js";
@@ -138,21 +139,10 @@ function isISODate(value) {
 }
 
 function dbError(error) {
-  if (error.code === "23505") return httpError("Ya existe un registro con esos datos.", 409);
-  if (error.code === "23503") {
-    return httpError("La operación no es válida porque hace referencia a un registro inexistente o en uso.", 409);
-  }
-  if (error.code === "23514") {
-    return httpError("La base de datos rechazó uno de los valores. Ejecuta las migraciones pendientes y vuelve a intentarlo.", 400);
-  }
-  if (["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code)) {
-    const missing = String(error.message || "").match(/(?:table|column) ['"]?public\.([a-z0-9_]+)/i)?.[1];
-    return httpError(missing
-      ? `Falta habilitar "${missing}" en la base de datos. Ejecuta su migración y recarga el esquema de Supabase.`
-      : "La estructura de la base de datos no está actualizada. Ejecuta las migraciones pendientes.", 500);
-  }
-  console.error(error);
-  return httpError("Ocurrió un error al acceder a la base de datos.", 500);
+  // Keep technical details in server logs, never in the user-facing message.
+  console.error("Database operation failed", { code: error.code, message: error.message });
+  const { message, status } = databaseErrorResponse(error);
+  return httpError(message, status);
 }
 
 const { readAllResult, fetchAllReportPages } = createReportQueries({ readRows, dbError });
@@ -606,7 +596,7 @@ const { getMiTienda, updateMiTiendaData, saveMiTiendaRecord, createSecuritySuppo
 
 // ---------- Marketing ----------
 const { listMarketingServices, saveMarketingService } = createMarketingServicesDomain({ supabase, dbError, readAllResult, bodyOf, cleanText, httpError });
-const { getMarketingStoreIds, getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, marketingAttendance, changeMarketingStaff } = createMarketingDomain({
+const { getMarketingStoreIds, getMarketingData, createMarketingRecord, registerApprovedMarketingCampaign, updateMarketingValidation, deleteMarketingValidation, marketingAttendance, changeMarketingStaff } = createMarketingDomain({
   supabase, dbError, readAllResult, todayISO, storeStaffRoles, bodyOf, requireFields, cleanText, httpError,
 });
 
@@ -861,6 +851,7 @@ export async function handler(event) {
     const marketingServiceMatch = path.match(/^\/marketing\/services\/(\d+)$/);
     if (marketingServiceMatch && method === "PUT") { ensureAuth(event, "marketing"); return json(200, await saveMarketingService(event, user, marketingServiceMatch[1])); }
     const marketingValidationMatch = path.match(/^\/marketing\/validations\/(\d+)$/);
+    if (marketingValidationMatch && method === "DELETE") { ensureAuth(event, "marketing"); return json(200, await deleteMarketingValidation(user, marketingValidationMatch[1])); }
     if (marketingValidationMatch && method === "PUT") { ensureAuth(event, "marketing"); return json(200, await updateMarketingValidation(event, user, marketingValidationMatch[1])); }
     if (path === "/marketing/campaigns/register" && method === "POST") { ensureAuth(event, "marketing"); return json(200, await registerApprovedMarketingCampaign(event, user)); }
     const marketingMatch = path.match(/^\/marketing\/(staff|attendance|validations|trainings|warnings|errors|campaigns|incidents|deliverables|followers)$/);

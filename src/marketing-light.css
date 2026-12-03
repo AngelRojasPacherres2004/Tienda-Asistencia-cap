@@ -23,6 +23,8 @@
 .marketing-theme .brand__mark { color: #fffdf8; background: #bf4943; box-shadow: 0 7px 18px rgba(191,73,67,.16); }
 .marketing-theme .brand small, .marketing-theme .user-chip small { color: #9baabc; }
 .marketing-theme .sidebar nav button { color: #b4c0ce; }
+.sidebar nav .sidebar-nav-group { margin: 18px 12px 6px; padding-top: 14px; border-top: 1px solid #293340; color: #9baabc; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.app-shell--compact .sidebar nav .sidebar-nav-group { height: 1px; margin: 12px 6px; padding: 0; overflow: hidden; font-size: 0; }
 .marketing-theme .sidebar nav button:hover { color: #fff; background: #1d2c3e; }
 .marketing-theme .sidebar nav button.active { color: #fff; background: #245b91; box-shadow: 0 6px 16px rgba(36,91,145,.16); }
 .marketing-theme .sidebar nav button.active svg { color: #fff; }

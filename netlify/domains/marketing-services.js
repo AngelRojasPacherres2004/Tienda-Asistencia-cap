@@ -1,4 +1,4 @@
-import { serviceStatuses, validMarketingDate } from '../../shared/marketing-options.js';
+import { pressMediaTypes, serviceCategory, serviceStatuses, serviceWebLink, validMarketingDate } from '../../shared/marketing-options.js';
 
 export function createMarketingServicesDomain({ supabase, bodyOf, cleanText, httpError, dbError, readAllResult }) {
   async function servicePayload(event, user) {
@@ -11,6 +11,22 @@ export function createMarketingServicesDomain({ supabase, bodyOf, cleanText, htt
     if (!tipo_servicio || tipo_servicio.length > 100) throw httpError('Completa el tipo de servicio (máximo 100 caracteres).', 400);
     if (!Object.hasOwn(serviceStatuses, d.estado)) throw httpError('Selecciona un estado válido para el servicio.', 400);
     if (!validMarketingDate(d.fecha_inicio) || !validMarketingDate(d.fecha_fin) || d.fecha_fin < d.fecha_inicio) throw httpError('Revisa las fechas de acción del servicio.', 400);
+    const details = { link: null, alcance: null, tipo_medio: null, descripcion: null };
+    if (serviceCategory(tipo_servicio) === 'influencer') {
+      const link = cleanText(d.link);
+      if (link.length > 2000 || !serviceWebLink(link)) throw httpError('Ingresa un enlace válido que empiece con https:// o http://.', 400);
+      if (d.alcance == null || String(d.alcance).trim() === '' || !Number.isSafeInteger(Number(d.alcance)) || Number(d.alcance) < 0) throw httpError('Ingresa el alcance como un número entero mayor o igual a cero.', 400);
+      details.link = serviceWebLink(link);
+      details.alcance = Number(d.alcance);
+    }
+    if (serviceCategory(tipo_servicio) === 'prensa') {
+      const tipo_medio = cleanText(d.tipo_medio);
+      const descripcion = cleanText(d.descripcion);
+      if (!pressMediaTypes.includes(tipo_medio)) throw httpError('Selecciona el tipo de medio de prensa.', 400);
+      if (!descripcion || descripcion.length > 4000) throw httpError('Completa la descripción de prensa (máximo 4000 caracteres).', 400);
+      details.tipo_medio = tipo_medio;
+      details.descripcion = descripcion;
+    }
     const campana_id = d.campana_id === '' || d.campana_id == null ? null : Number(d.campana_id);
     if (campana_id !== null) {
       if (!Number.isSafeInteger(campana_id) || campana_id <= 0) throw httpError('Selecciona una campaña válida.', 400);
@@ -18,7 +34,7 @@ export function createMarketingServicesDomain({ supabase, bodyOf, cleanText, htt
       if (campaign.error) throw dbError(campaign.error);
       if (!campaign.data) throw httpError('La campaña no pertenece a este equipo o no está registrada.', 403);
     }
-    return { nombre_razon_social, telefono, tipo_servicio, fecha_inicio: d.fecha_inicio, fecha_fin: d.fecha_fin, estado: d.estado, campana_id };
+    return { nombre_razon_social, telefono, tipo_servicio, fecha_inicio: d.fecha_inicio, fecha_fin: d.fecha_fin, estado: d.estado, campana_id, ...details };
   }
 
   async function listMarketingServices(user) {

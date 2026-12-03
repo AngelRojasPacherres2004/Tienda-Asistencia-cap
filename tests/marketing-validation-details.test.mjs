@@ -33,6 +33,17 @@ test('validation rejects reversed or impossible dates, missing stores and unauth
     await assert.rejects(fixture().createMarketingRecord({ ...details, ...patch }, { id: 1 }, 'validations'), { status });
   }
 });
+
+test('projects can be created and edited without a description', async () => {
+  for (const descripcion of ['', '   ', undefined]) {
+    const domain = fixture();
+    const data = { ...details, descripcion };
+    const created = await domain.createMarketingRecord(data, { id: 1 }, 'validations');
+    const updated = await domain.updateMarketingValidation(data, { id: 1 }, 3);
+    assert.equal(created.descripcion, '');
+    assert.equal(updated.descripcion, '');
+  }
+});
 test('approved campaign selection carries dates and stores; duration includes both dates', () => {
   const [row] = approvedValidations([{ ...details, id: 1, estado: 'aprobada' }]);
   assert.equal(row.fecha_inicio, details.fecha_inicio);

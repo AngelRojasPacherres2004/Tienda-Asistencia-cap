@@ -123,41 +123,49 @@ const catalog = {
     {
       "id": "marketing-personal",
       "label": "Personal",
+      "group": "Personas",
       "icon": "Users"
     },
     {
       "id": "marketing-asistencia",
       "label": "Asistencia",
+      "group": "Personas",
       "icon": "CalendarCheck2"
     },
     {
+      "id": "marketing-capacitaciones",
+      "label": "Capacitaciones",
+      "group": "Personas",
+      "icon": "GraduationCap"
+    },
+    {
       "id": "marketing-validacion",
-      "label": "Validación",
+      "label": "Proyectos de campaña",
+      "group": "Campañas",
       "icon": "ClipboardCheck"
     },
     {
       "id": "marketing-campanas",
       "label": "Campaña",
+      "group": "Campañas",
       "icon": "FileSpreadsheet"
     },
     {
       "id": "marketing-incidencias",
       "label": "Incidencias",
+      "group": "Campañas",
       "icon": "AlertTriangle"
-    },
-    {
-      "id": "marketing-capacitaciones",
-      "label": "Capacitaciones",
-      "icon": "GraduationCap"
-    },
-    {
-      "id": "marketing-seguidores",
-      "label": "Seguidores por redes",
-      "icon": "Users"
     },
     {
       "id": "marketing-servicios",
       "label": "Servicios de terceros",
+      "group": "Campañas",
+      "icon": "Users"
+    },
+    {
+      "id": "marketing-seguidores",
+      "label": "Seguidores por redes",
+      "group": "Campañas",
       "icon": "Users"
     }
   ],

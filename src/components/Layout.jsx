@@ -3,7 +3,7 @@ import {
   AlertTriangle, BarChart3, Building2, CalendarCheck2, ClipboardCheck, GraduationCap,
   FileSpreadsheet, History, KeyRound, LogOut, Menu, MessageSquareText, Moon, PanelLeftClose, Settings, ShieldCheck, Sun, Target, Truck, UserCircle2, Users, X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { storeAlias } from '../lib/storeAliases';
 import "../role-themes.css";
 import "../marketing-light.css";
@@ -75,11 +75,14 @@ export default function Layout({ user, page, onNavigate, onLogout, onStoreChange
           <button className="sidebar-mobile-close" onClick={() => setMobileOpen(false)}><X size={20} /></button>
         </div>
         <nav>
-          {navigationItems.map(({ id, label, icon }) => { const Icon = icon === "MessageSquareText" ? MessageSquareText : sectionIcons[icon] || BarChart3; return (
-            <button key={id} className={(id === "bandeja" ? mailboxOpen : !mailboxOpen && page === id) ? "active" : ""} onClick={() => { setMailboxOpen(id === "bandeja"); setMobileOpen(false); if (id !== "bandeja") onNavigate(id); }} title={label}>
+          {navigationItems.map(({ id, label, icon, group }, index) => { const Icon = icon === "MessageSquareText" ? MessageSquareText : sectionIcons[icon] || BarChart3; return (
+            <Fragment key={id}>
+            {group && group !== navigationItems[index - 1]?.group && <h2 className="sidebar-nav-group" title={group}>{group}</h2>}
+            <button className={(id === "bandeja" ? mailboxOpen : !mailboxOpen && page === id) ? "active" : ""} onClick={() => { setMailboxOpen(id === "bandeja"); setMobileOpen(false); if (id !== "bandeja") onNavigate(id); }} title={label}>
               <Icon size={19} /><span>{label}</span>
               {id === "bandeja" && mailboxPending > 0 && <b className="sidebar-mailbox-count">{mailboxPending}</b>}
             </button>
+            </Fragment>
           ); })}
         </nav>
         <div className="sidebar__footer">

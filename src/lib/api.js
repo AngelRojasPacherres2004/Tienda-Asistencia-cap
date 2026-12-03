@@ -80,7 +80,9 @@ export async function api(path, options = {}) {
           await new Promise(resolve => setTimeout(resolve, 250));
           return requestOnce(false);
         }
-        throw error;
+        throw new Error(method === "GET"
+          ? "No se pudo conectar con el servidor. Revisa tu conexión e intenta nuevamente."
+          : "Se perdió la conexión y no pudimos confirmar si se guardó el registro. Revisa la lista antes de volver a enviarlo.");
       }
       if (allowRetry && retry && method === "GET" && [429, 502, 503, 504].includes(response.status)) {
         await response.text().catch(() => undefined);

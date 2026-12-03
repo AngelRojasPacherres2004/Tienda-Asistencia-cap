@@ -16,4 +16,8 @@
 .marketing-services__status[data-state="completado"] { background: #d7f3e1; color: #1c6039; }
 .marketing-services__status[data-state="cancelado"] { background: #ffe0e0; color: #8c2929; }
 .marketing-services__empty { padding: 32px 12px; text-align: center; }
+.marketing-services__details { display: grid; gap: 6px; margin-top: 8px; font-size: 12px; white-space: pre-wrap; }
+.marketing-services__details a { color: inherit; text-decoration: underline; }
+.marketing-services__extra { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: 12px; }
+.marketing-services__extra legend { padding: 0 8px; font-size: 14px; font-weight: 600; }
 @media (max-width: 650px) { .marketing-services__filters { display: grid; } }

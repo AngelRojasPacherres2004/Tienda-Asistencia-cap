@@ -35,7 +35,7 @@ export default function IncidenciasSeguridad({ user, management = false }) {
   }, [from, to, month]);
   useEffect(() => { setRows(null); load(); }, [load]);
   const filtered = useMemo(() => (rows || []).filter((r) => `${r.codigo || ""} ${r.tipo || ""} ${r.asunto} ${r.descripcion}`.toLowerCase().includes(search.toLowerCase()) && (state === "todos" || (r.estado || "abierta") === state) && (type === "todos" || r.tipo === type) && (area === "todas" || r.area === area) && (!date || limaNow(r.fecha).fecha_incidente === date)), [rows, search, state, type, area, date]);
-  useEffect(() => { setPage(1); }, [search, state, type, area, date]);
+  useEffect(() => { setPage(1); }, [search, state, type, area, date, month]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const visibleRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const start = () => { setForm(emptyForm()); setStep(1); setModalNotice(null); setOpen(true); };
@@ -57,10 +57,22 @@ export default function IncidenciasSeguridad({ user, management = false }) {
       const datedForm = { ...form, fecha: `${form.fecha_incidente}T${form.hora_incidente}:00-05:00` };
       const body = form.tipo === "cambio_precio" ? { ...datedForm, personas: [], intervencion: false, detencion: false, detencion_detalle: "", productos: form.productos.map((item) => ({ ...item, recuperado: false })) } : datedForm;
       await api(form.id ? `/incidencias/${form.id}` : "/incidencias", { method: form.id ? "PUT" : "POST", body });
+      // Show the saved incident even when history fell back to the previous month
+      // or the user was viewing a different filter or page.
+      const savedMonth = form.fecha_incidente.slice(0, 7);
+      initialHistory.current = false;
+      ++loadRequest.current;
+      setSearch("");
+      setState("todos");
+      setType("todos");
+      setArea("todas");
+      setDate("");
+      setMonth(savedMonth);
+      setPage(1);
       setOpen(false);
       setForm(emptyForm());
       setModalNotice(null);
-      await load();
+      if (!date && month === savedMonth) await load();
     } catch (error) {
       setModalNotice(error.message);
     } finally {

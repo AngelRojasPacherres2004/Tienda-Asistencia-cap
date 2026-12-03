@@ -23,12 +23,21 @@ function fixture() {
 test('personnel entry and exit record a manual name and authoritative server timestamp', async () => {
   for (const movimiento of ['ingreso', 'salida']) {
     const { domain } = fixture(), start = Date.now();
-    const result = await domain.createSecurityLog({ body: { movimiento, nombre_trabajador: ' Ana Perez ', fecha: '1990-01-01', registrado_por: 100, tienda_id: 3 } }, user, 'personal');
+    const result = await domain.createSecurityLog({ body: { movimiento, nombre_trabajador: ' Ana Perez ', cargo: ' Vendedora ', fecha: '1990-01-01', registrado_por: 100, tienda_id: 3 } }, user, 'personal');
+    assert.equal(result.cargo, 'Vendedora');
     assert.equal(result.nombre_trabajador, 'Ana Perez'); assert.equal(result.movimiento, movimiento);
     assert.equal(result.registrado_por, user.id); assert.equal(result.tienda_id, user.tienda_id);
     assert.ok(Date.parse(result.fecha) >= start && Date.parse(result.fecha) <= Date.now());
   }
 });
+test('personnel cargo is required and limited before writing', async () => {
+  for (const cargo of [undefined, '', '   ', 'a'.repeat(201)]) {
+    const { domain, writes } = fixture();
+    await assert.rejects(domain.createSecurityLog({ body: { movimiento: 'ingreso', nombre_trabajador: 'Ana', cargo } }, user, 'personal'), /cargo del trabajador/);
+    assert.equal(writes.length, 0);
+  }
+});
+
 test('observations save request or alert with area, timestamp and free text only', async () => {
   for (const tipo of ['requerimiento', 'alerta']) {
     const { domain } = fixture();

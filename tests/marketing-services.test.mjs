@@ -5,7 +5,7 @@ import { createMarketingDomain } from '../netlify/domains/marketing.js';
 import { allowsSectionRequest } from '../shared/section-api-access.js';
 import { selectedCampaignCategories } from '../shared/marketing-options.js';
 
-const service = { nombre_razon_social: 'Prensa Local', telefono: '+51 999 888 777', tipo_servicio: 'Prensa', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-03', estado: 'pendiente', campana_id: '' };
+const service = { nombre_razon_social: 'Prensa Local', telefono: '+51 999 888 777', tipo_servicio: 'Prensa', tipo_medio: 'Radio', descripcion: 'Entrevista de lanzamiento.', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-03', estado: 'pendiente', campana_id: '' };
 function fixture() {
   const records = [{ ...service, id: '1', registrado_por: 7 }, { ...service, id: '2', registrado_por: 8 }];
   const campaigns = [{ id: 4, creado_por: 7, registro_completado: true }, { id: 5, creado_por: 8, registro_completado: true }];
@@ -55,6 +55,36 @@ test('services routes require the services section, including edit routes', () =
   for (const [method, path] of [['GET', '/marketing/services'], ['POST', '/marketing/services'], ['PUT', '/marketing/services/1']]) {
     assert.equal(allowsSectionRequest(user, method, path), true);
     assert.equal(allowsSectionRequest({ ...user, secciones_permitidas: ['marketing-personal'] }, method, path), false);
+  }
+});
+
+test('influencer and press details persist and switching type clears irrelevant details', async () => {
+  const { domain } = fixture();
+  const influencer = await domain.saveMarketingService({ ...service, tipo_servicio: 'Influencer', link: 'https://example.com/perfil', alcance: '12000' }, { id: 7 }, '1');
+  assert.equal(influencer.link, 'https://example.com/perfil');
+  assert.equal(influencer.alcance, 12000);
+  assert.equal(influencer.tipo_medio, null);
+  assert.equal(influencer.descripcion, null);
+  const press = await domain.saveMarketingService({ ...influencer, ...service }, { id: 7 }, '1');
+  assert.equal(press.tipo_medio, 'Radio');
+  assert.equal(press.descripcion, service.descripcion);
+  assert.equal(press.link, null);
+  assert.equal(press.alcance, null);
+  const custom = await domain.saveMarketingService({ ...press, tipo_servicio: 'Locución' }, { id: 7 }, '1');
+  assert.equal(custom.tipo_medio, null);
+  assert.equal(custom.descripcion, null);
+});
+
+test('rejects unsafe links, invalid reach and incomplete press details before saving', async () => {
+  const influencer = { ...service, tipo_servicio: 'Influencer', link: 'https://example.com/perfil', alcance: 0 };
+  assert.equal((await fixture().domain.saveMarketingService(influencer, { id: 7 })).alcance, 0);
+  for (const patch of [{ link: '' }, { link: 'javascript:alert(1)' }, { link: 'ftp://example.com' }, { link: 'https://user:password@example.com' }, { alcance: '' }, { alcance: null }, { alcance: -1 }, { alcance: 1.5 }, { alcance: 'abc' }, { alcance: Number.MAX_SAFE_INTEGER + 1 }]) {
+    const { domain, records } = fixture();
+    await assert.rejects(domain.saveMarketingService({ ...influencer, ...patch }, { id: 7 }), { status: 400 });
+    assert.equal(records.length, 2);
+  }
+  for (const patch of [{ tipo_medio: '' }, { tipo_medio: 'Inventado' }, { descripcion: '   ' }, { descripcion: 'a'.repeat(4001) }]) {
+    await assert.rejects(fixture().domain.saveMarketingService({ ...service, ...patch }, { id: 7 }), { status: 400 });
   }
 });
 test('campaigns save multiple categories in the existing text field and accept legacy values', async () => {

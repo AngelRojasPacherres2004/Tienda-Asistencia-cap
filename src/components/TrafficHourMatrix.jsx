@@ -18,49 +18,16 @@ const dateFromParts = (year, month, day) => `${year}-${month}-${String(day).padS
 export default function TrafficHourMatrix({ user, tiendaId = "", scopeName = "", period, comparisonStores = EMPTY_STORES, allowedStoreIds, refreshKey = 0, storeFormat = false, currentMonth = false, coloredHeatmap = false, storeFilter }) {
   const [data, setData] = useState(null); const [error, setError] = useState(""); const [loading, setLoading] = useState(false); const [expanded, setExpanded] = useState(false);
   const [today, setToday] = useState(todayISO);
-  const [filter, setFilter] = useState({ mode: "month", month: today.slice(0, 7), year: today.slice(0, 4), from: today.slice(0, 8) + "01", to: today });
-  const [localRange, setLocalRange] = useState(null);
-  const [filterError, setFilterError] = useState("");
-  const changeFilter = (key, value) => {
-    setFilter(current => ({ ...current, [key]: value }));
-    setFilterError("");
-  };
-  const applyFilter = event => {
-    event.preventDefault();
-    let { from, to } = filter;
-    if (filter.mode === "month") {
-      const [year, month] = filter.month.split("-");
-      from = dateFromParts(year, month, 1);
-      to = dateFromParts(year, month, new Date(Number(year), Number(month), 0).getDate());
-    }
-    if (filter.mode === "year") {
-      from = filter.year + "-01-01";
-      to = filter.year + "-12-31";
-    }
-    const through = to < today ? to : today;
-    const days = (Date.parse(through) - Date.parse(from)) / 86400000 + 1;
-    if (!Number.isInteger(days) || days < 1 || days > 366) {
-      setFilterError("Elige fechas válidas y un período de hasta 366 días.");
-      return;
-    }
-    setFilterError("");
-    setLocalRange({ from, to });
-  };
   const compact = storeFormat || user?.rol === "jefe_tienda";
   const activeRequest = useRef(null);
   const dragScroll = useMemo(() => createMouseDragScroll(), []);
   const selectedDates = useMemo(() => {
-    if (localRange) {
-      const start = Date.parse(localRange.from);
-      const end = Date.parse(localRange.to < today ? localRange.to : today);
-      return Array.from({ length: (end - start) / 86400000 + 1 }, (_, index) => new Date(start + index * 86400000).toISOString().slice(0, 10));
-    }
     if (!period && !currentMonth) return Array.from({ length: 7 }, (_, index) => daysAgo(today, index));
     const { year, monthNumber, week, day } = currentMonth ? { year: today.slice(0, 4), monthNumber: today.slice(5, 7) } : period;
     const daysInMonth = new Date(Number(year), Number(monthNumber), 0).getDate();
     const maxVisibleDay = Number(year) === Number(today.slice(0, 4)) && Number(monthNumber) === Number(today.slice(5, 7)) ? Number(today.slice(8, 10)) : daysInMonth;
     return Array.from({ length: maxVisibleDay }, (_, index) => index + 1).filter((value) => (!day || value === Number(day)) && (!week || Math.ceil(value / 7) === Number(week))).map((value) => dateFromParts(year, monthNumber, value));
-  }, [period, localRange, today, currentMonth]);
+  }, [period, today, currentMonth]);
   const dates = useMemo(() => [...selectedDates].sort((a, b) => b.localeCompare(a)), [selectedDates]);
   const desde = dates.at(-1) || todayISO(); const hasta = dates[0] || desde;
   const load = useCallback(async () => {
@@ -134,21 +101,7 @@ export default function TrafficHourMatrix({ user, tiendaId = "", scopeName = "",
   const periodLabel = desde === hasta ? desde : `${desde} al ${hasta}`;
   return <section className={`traffic-matrix-card ${coloredHeatmap ? "traffic-matrix-card--colored" : ""} ${expanded ? "is-expanded" : ""}`}>
     <header className="traffic-matrix-head"><div>{!compact && <span className="traffic-matrix-eyebrow"><Activity size={14} />{roleEyebrow}</span>}<h2>{compact ? (storeFormat ? `Tráfico por hora · ${periodLabel} · Total: ${loading ? "Cargando..." : view.records.length ? `${view.total.toLocaleString("es-PE")} personas` : "Sin registros"}` : "Tráfico por hora") : `Matriz de tráfico por hora${scopeName ? ` · ${scopeName}` : ""}`}</h2></div><div className="traffic-matrix-actions"><button type="button" onClick={load} aria-label="Actualizar matriz"><RefreshCw size={17} className={loading ? "is-spinning" : ""} /></button><button type="button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? "Cerrar vista ampliada" : "Ampliar matriz"}>{expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>{expanded && <button type="button" onClick={() => setExpanded(false)} aria-label="Cerrar"><X size={19} /></button>}</div></header>
-    <form className="traffic-matrix-filters" onSubmit={applyFilter} aria-label="Filtros de tráfico por hora">
-      {storeFilter}
-      <label>Período<select value={filter.mode} onChange={event => changeFilter("mode", event.target.value)}>
-        <option value="month">Mes</option><option value="year">Año completo</option><option value="range">Rango de fechas</option>
-      </select></label>
-      {filter.mode === "month" && <label>Mes<input type="month" required max={today.slice(0, 7)} value={filter.month} onChange={event => changeFilter("month", event.target.value)} /></label>}
-      {filter.mode === "year" && <label>Año<input type="number" required min="1900" max={today.slice(0, 4)} value={filter.year} onChange={event => changeFilter("year", event.target.value)} /></label>}
-      {filter.mode === "range" && <>
-        <label>Desde<input type="date" required max={today} value={filter.from} onChange={event => changeFilter("from", event.target.value)} /></label>
-        <label>Hasta<input type="date" required min={filter.from} max={today} value={filter.to} onChange={event => changeFilter("to", event.target.value)} /></label>
-      </>}
-      <button type="submit" className="button button--primary">Aplicar</button>
-      {localRange && <button type="button" className="button button--ghost" onClick={() => { setLocalRange(null); setFilterError(""); }}>Restablecer</button>}
-      {filterError && <p role="alert">{filterError}</p>}
-    </form>
+    {storeFilter && <div className="traffic-matrix-filters">{storeFilter}</div>}
     <p className="traffic-matrix-estimate">Período mostrado · {periodLabel}{scopeName ? ` · ${scopeName}` : ""}</p>
     {loading && <p role="status">Actualizando tráfico…</p>}
     {!loading && !error && <p className="traffic-matrix-estimate">{view.records.length

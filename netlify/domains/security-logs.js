@@ -38,7 +38,10 @@ export function createSecurityLogsDomain({ supabase, bodyOf, cleanText, httpErro
     } else {
       if (!Object.hasOwn(securityMovements, d.movimiento)) throw httpError('Selecciona Ingreso o Salida.', 400);
       payload.movimiento = d.movimiento;
-      if (kind === 'personal') payload.nombre_trabajador = text(d.nombre_trabajador, 'el nombre del trabajador');
+      if (kind === 'personal') {
+        payload.nombre_trabajador = text(d.nombre_trabajador, 'el nombre del trabajador');
+        payload.cargo = text(d.cargo, 'el cargo del trabajador');
+      }
       else {
         const placa = text(d.placa, 'la placa', 15).toUpperCase();
         if (!/^[A-Z0-9-]{3,15}$/.test(placa)) throw httpError('Ingresa una placa válida.', 400);
