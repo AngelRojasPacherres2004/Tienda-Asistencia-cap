@@ -1,3 +1,4 @@
+import { observationTypes, securityAreas } from "../../shared/security-logs.js";
 import { securityIncidentLabels } from "../../shared/securityIncidents.js";
 export function createSecurityDomain({ supabase, dbError, httpError, todayISO, isISODate, fetchAllReportPages, isSecurityIncident, csvLine, businessDate, formatLimaTime, humanize }) {
   const securityReportColumns = ["tipo_registro", "fecha", "tienda", "rango_hora", "hora_evento", "visitantes", "tipo_incidencia", "gravedad", "estado", "descripcion", "unidades_afectadas", "valor_referencial"];
@@ -21,7 +22,7 @@ export function createSecurityDomain({ supabase, dbError, httpError, todayISO, i
 
   async function securityAdminReport(event) {
     const query = event.queryStringParameters || {};
-    const kind = ["todo", "trafico", "incidencias", "personal"].includes(query.tipo) ? query.tipo : "todo";
+    const kind = ["todo", "trafico", "incidencias", "personal", "observaciones"].includes(query.tipo) ? query.tipo : "todo";
     const today = todayISO();
     const desde = query.desde || `${today.slice(0, 7)}-01`;
     const hasta = query.hasta || today;
@@ -38,6 +39,16 @@ export function createSecurityDomain({ supabase, dbError, httpError, todayISO, i
     const page = Math.min(100, Math.max(1, Number.parseInt(query.page, 10) || 1));
     const first = (page - 1) * securityPageSize;
     const last = first + securityPageSize - 1;
+    if (kind === "observaciones") {
+      if (query.observacion_tipo && !Object.hasOwn(observationTypes, query.observacion_tipo)) throw httpError("Tipo de observación no válido.", 400);
+      let request = supabase.from("seguridad_observaciones_tienda").select("id,tienda_id,fecha,tipo,area,observacion", { count: "exact" }).gte("fecha", `${desde}T00:00:00-05:00`).lte("fecha", `${hasta}T23:59:59.999-05:00`).order("fecha", { ascending: false }).order("id", { ascending: false });
+      if (storeId) request = request.eq("tienda_id", storeId);
+      if (query.observacion_tipo) request = request.eq("tipo", query.observacion_tipo);
+      const result = query.export === "1" ? { rows: await fetchAllReportPages(request), total: 0 } : await securityPreviewRows(request, first, last);
+      const rows = result.rows.map(row => ({ id: row.id, fecha: row.fecha, tienda: storeNames.get(row.tienda_id) || "—", tipo: observationTypes[row.tipo] || row.tipo, area: securityAreas[row.area] || row.area, descripcion: row.observacion }));
+      if (query.export === "1") return { statusCode: 200, headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="observaciones-seguridad.csv"', "Cache-Control": "no-store" }, body: "\uFEFF" + "Fecha,Tienda,Tipo,Área,Observación\r\n" + rows.map(row => csvLine(row, ["fecha", "tienda", "tipo", "area", "descripcion"])).join("") };
+      return { rows, total: result.total, stores };
+    }
     if (kind === "personal") {
       let request = supabase.from("usuarios").select("id,nombres,apellidos,dni,telefono,rol,estado,tienda_id,fecha_ingreso,fecha_salida", { count: "exact" })
         .in("rol", ["seguridad", "jefe_seguridad"]).order("estado").order("nombres").order("apellidos").order("id");

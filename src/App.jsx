@@ -65,6 +65,8 @@ export default function App() {
   const [sessionNotice, setSessionNotice] = useState("");
   const sessionRequest = useRef(0);
 
+  useEffect(() => { window.AsisteSecurity?.sessionChanged(); }, [user?.id]);
+
   useEffect(() => {
     let active = true;
     api("/auth/me")
@@ -180,7 +182,7 @@ export default function App() {
     "mis-capacitaciones": isStoreManagement ? <StoreTraining key="mis" user={user} initialView="mis" /> : <MisCapacitaciones />,
     profile: <Profile />,
     gestion: <GestionTienda user={user} />,
-    "seguridad-central": user.rol === "administrador_seguridad" ? <SecurityAdmin /> : <Dashboard user={user} />,
+    "seguridad-central": user.rol === "administrador_seguridad" ? <SecurityAdmin user={user} /> : <Dashboard user={user} />,
     "seguridad-trafico": <TraficoSeguridad user={user} />,
     "seguridad-incidencias": <IncidenciasSeguridad user={user} />,
     "seguridad-control-personal": <SecurityLogs key="personal" kind="personal" />,

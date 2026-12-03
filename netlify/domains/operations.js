@@ -588,7 +588,8 @@ export function createOperationsDomain({
     const today = todayISO();
     const desde = isISODate(query.desde) ? query.desde : addDays(today, -6);
     const hasta = isISODate(query.hasta) ? query.hasta : today;
-    let scope = await resolveStoreScope(user, query.tienda_id);
+    if (user.rol === "administrador_seguridad" && query.tienda_id && (!Number.isSafeInteger(Number(query.tienda_id)) || Number(query.tienda_id) < 1)) throw httpError("Tienda no válida.", 400);
+    let scope = user.rol === "administrador_seguridad" ? Number(query.tienda_id) || await activeStoreIds() : await resolveStoreScope(user, query.tienda_id);
     if (user.rol === "gerencia_general") scope = Number(query.tienda_id) || await activeStoreIds();
     if (user.rol === "jefe_zonal") {
       const ids = await zonalStoreIds(user.id);

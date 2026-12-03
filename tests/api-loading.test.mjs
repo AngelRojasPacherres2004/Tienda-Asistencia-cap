@@ -71,3 +71,22 @@ test('reintenta una lectura ante un fallo transitorio del servidor', async () =>
     clearApiCache();
   }
 });
+
+test('la app envía su versión y abre la actualización cuando el servidor exige una nueva', async () => {
+  const originalFetch = globalThis.fetch, originalWindow = globalThis.window;
+  let checked = 0, version;
+  globalThis.window = { AsisteSecurity: { versionCode: () => 2, checkVersion: () => checked++ } };
+  globalThis.fetch = async (_url, options) => {
+    version = options.headers['X-Security-App-Version'];
+    return jsonResponse({ code: 'SECURITY_APP_UPDATE_REQUIRED', error: 'Actualiza la app' }, 426);
+  };
+  clearApiCache(); setStoreContext(null);
+  try {
+    await assert.rejects(api('/seguridad-central', { retry: false }), { status: 426 });
+    assert.equal(version, '2'); assert.equal(checked, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
+    clearApiCache();
+  }
+});

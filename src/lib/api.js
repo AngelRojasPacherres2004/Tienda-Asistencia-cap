@@ -1,5 +1,11 @@
 import { ATTENDANCE_LABELS } from "../../shared/attendance.js";
 import { businessDate } from "../../shared/metrics.js";
+export const apiUrl = path => `${globalThis.window?.AsisteSecurity?.apiBase?.() || "/api"}${path}`;
+export function securityAppHeaders() {
+  const bridge = globalThis.window?.AsisteSecurity;
+  if (!bridge) return {};
+  return { "X-Security-App-Version": String(bridge.versionCode()), ...(bridge.accessToken?.() ? { Authorization: bridge.accessToken() } : {}) };
+}
 let activeStoreContext = null;
 let storeContextLocked = false;
 const pendingGets = new Map();
@@ -23,6 +29,7 @@ function assertStoreContextOpen() {
   if (storeContextLocked) throw new Error("La tienda está cambiando. Espera a que termine para continuar.");
 }
 function checkContextError(payload) {
+  if (payload.code === "SECURITY_APP_UPDATE_REQUIRED") globalThis.window?.AsisteSecurity?.checkVersion();
   if (payload.code === "ACCOUNT_ACCESS_CHANGED") {
     clearApiCache();
     window.dispatchEvent(new CustomEvent("account-access-changed"));
@@ -55,12 +62,13 @@ export async function api(path, options = {}) {
       const signal = fetchOptions.signal && timeoutSignal && typeof AbortSignal.any === "function"
         ? AbortSignal.any([fetchOptions.signal, timeoutSignal]) : fetchOptions.signal || timeoutSignal;
       try {
-        response = await fetch(`/api${path}`, {
+        response = await fetch(apiUrl(path), {
           credentials: "include",
           ...fetchOptions,
           signal,
           headers: {
             ...(body ? { "Content-Type": "application/json" } : {}),
+            ...securityAppHeaders(),
             ...(activeStoreContext ? { "X-Store-Context": String(activeStoreContext) } : {}),
             ...fetchOptions.headers,
           },

@@ -128,7 +128,7 @@ export default function TrafficHourMatrix({ user, tiendaId = "", scopeName = "",
   }, [comparisonStores, view.records, dates, tiendaId]);
   const recordedStores = comparison.filter((store) => store.records > 0);
   const highestStore = recordedStores[0]?.total || 0;
-  const roleEyebrow = user?.rol === "gerencia_general" ? "Vista corporativa" : user?.rol === "jefe_zonal" ? "Control zonal" : "Operación de tienda";
+  const roleEyebrow = user?.rol === "administrador_seguridad" ? "Control de seguridad" : user?.rol === "gerencia_general" ? "Vista corporativa" : user?.rol === "jefe_zonal" ? "Control zonal" : "Operación de tienda";
   if (error && !data) return <section className="traffic-matrix-card"><h2>Matriz de tráfico por hora</h2><p role="alert">{error}</p><button type="button" onClick={load}>Reintentar</button></section>;
   if (!data) return <section className="traffic-matrix-card"><p role="status">Cargando tráfico del período seleccionado...</p></section>;
   const periodLabel = desde === hasta ? desde : `${desde} al ${hasta}`;

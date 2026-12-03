@@ -1,3 +1,4 @@
+import { createSecurityAppDomain } from "../domains/security-app.js";
 import { createSecurityLogsDomain } from "../domains/security-logs.js";
 import { createMarketingSalesDomain } from "../domains/marketing-sales.js";
 import { createMarketingServicesDomain } from "../domains/marketing-services.js";
@@ -617,11 +618,14 @@ const { listSecurityLogs, createSecurityLog } = createSecurityLogsDomain({ supab
 
 // ---------- Router ----------
 
+const securityApp = createSecurityAppDomain({ supabase, httpError, dbError });
+
 export async function handler(event) {
   const method = event.httpMethod;
   const path = normalizePath(event);
   try {
     if (method === "OPTIONS") return { statusCode: 204, headers };
+    if (path === "/security-app/release" && method === "GET") return json(200, await securityApp.releaseInfo(event.queryStringParameters?.version_code), { "Cache-Control": "no-store" });
     if (path === "/health" && method === "GET") {
       const { error } = await supabase.from("tiendas").select("id", { head: true, count: "exact" });
       if (error) throw dbError(error);
@@ -663,6 +667,11 @@ export async function handler(event) {
     if (path === "/auth/change-credentials" && method === "POST") return await changeCredentials(event, user);
     if (!allowsSectionRequest(user, method, path)) throw Object.assign(httpError("Sistemas no ha habilitado esta sección o acción para tu cuenta.", 403), { code: "ACCOUNT_ACCESS_CHANGED" });
     if (user.cambio_credenciales_pendiente) throw httpError("Actualiza tu usuario y contraseña para continuar.", 403);
+    if (event.headers["x-security-app-version"]) await securityApp.enforceVersion(event.headers["x-security-app-version"]);
+    if (path === "/security-app/notifications" && method === "GET") {
+      ensureAuth(event, "administrador_seguridad");
+      return json(200, await securityApp.notifications(event, user), { "Cache-Control": "no-store" });
+    }
     if (user.rol === "asistente_comercial" && !path.startsWith("/systems/batches")) {
       throw httpError("El Asistente Comercial solo tiene acceso a Carga de archivos.", 403);
     }
@@ -1166,7 +1175,7 @@ export async function handler(event) {
       return json(200, await storeSalesForecast(event, user));
     }
     if (path === "/trafico/matriz" && method === "GET") {
-      ensureAuth(event, ["gerencia_general", "gerente_comercial", "jefe_zonal", "jefe_tienda", "asistente_tienda", "marketing"]);
+      ensureAuth(event, ["gerencia_general", "gerente_comercial", "jefe_zonal", "jefe_tienda", "asistente_tienda", "marketing", "administrador_seguridad"]);
       return json(200, await listTrafficMatrix(event, user));
     }
     if (path === "/trafico" && method === "GET") {

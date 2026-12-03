@@ -45,11 +45,13 @@ export function allowsSectionRequest(user, method, path) {
   if (/^\/zonal\/(asistencia|tareas)/.test(path)) return has('zonal-asistencia');
   if (path === '/zonal/comparativa') return get && has('dashboard','asiste-operativo');
   if (path.startsWith('/gerencia/comparativa')) return has('ajustes-zonal','gestion');
+  if (user.rol === 'administrador_seguridad' && path === '/trafico/matriz') return get && has('seguridad-central');
   if (path.startsWith('/trafico')) return has('seguridad-trafico','gestion');
   if (path.startsWith('/seguridad/')) {
     const sections = { personal: 'seguridad-control-personal', observaciones: 'seguridad-observaciones', transporte: 'seguridad-transporte' };
     return ['GET', 'POST'].includes(method) && has(sections[path.split('/')[2]]);
   }
+  if (path === '/security-app/notifications') return get && user.rol === 'administrador_seguridad' && has('seguridad-central');
   if (path.startsWith('/seguridad-central')) return has('seguridad-central');
   if (/^\/(incidencias|marcas|productos\/catalogo)/.test(path)) return has('seguridad-incidencias','gestion');
   if (path.startsWith('/mi-tienda-gestion')) return has('mi-tienda-gestion');
