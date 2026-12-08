@@ -1,4 +1,24 @@
 // Traffic is registered independently from the published sales batch.
+export function conversionTrafficComplete(daily, stores, periods, cutoff, from = '', to = '') {
+  if (!cutoff || !stores.length || !periods.length) return false;
+  const recorded = new Set(daily.map(row => `${row.storeId}|${row.date}`));
+  let expected = 0;
+  for (const period of periods) {
+    const year = Math.floor(period / 100), month = period % 100;
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let day = 1; day <= days; day += 1) {
+      const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (date > cutoff || (from && date < from) || (to && date > to)) continue;
+      for (const store of stores) {
+        if ((store.openingDate && date < store.openingDate) || (store.closingDate && date > store.closingDate)) continue;
+        expected += 1;
+        if (!recorded.has(`${store.storeId}|${date}`)) return false;
+      }
+    }
+  }
+  return expected > 0;
+}
+
 export function mergeCommercialTraffic(dashboard, summary) {
   const daily = summary.daily || [];
   const totals = new Map();

@@ -208,14 +208,18 @@
 .transfer-series-table thead th { position:sticky; top:0; background:#123a8c; color:white; z-index:2; }
 .transfer-series-table tbody th { position:sticky; left:0; background:#f1f5f9; z-index:1; min-width:90px; }
 .transfer-series-table small,.transfer-series-table b { display:block; margin-top:5px; }
-.size-state-best { background:#dcfce7; color:#14532d; box-shadow:inset 0 0 0 2px #15803d; }
-.size-state-need { background:#fff1f2; color:#9f1239; }
-.size-state-excess { background:#dbeafe; color:#1e40af; }
+.size-state-best { background:#166534; color:#fff; box-shadow:inset 0 0 0 2px #14532d; }
+.size-state-best .transfer-compare { background:#fff; color:#14532d; border-color:#bbf7d0; }
+.size-state-need { background:#dcfce7; color:#14532d; }
+.size-state-excess { background:#fee2e2; color:#991b1b; }
 .size-state-healthy { background:#fff; color:#334155; }
 .size-state-missing { background:#f1f5f9; color:#64748b; }
 
 .transfer-state-dialog { width: min(460px, calc(100vw - 40px)); max-height: 80vh; overflow: auto; padding: 24px; border: 1px solid #cbd5e1; border-radius: 14px; color: #172033; background: white; box-shadow: 0 20px 70px #0f172a40; }
 .transfer-state-dialog::backdrop { background: #0f172a80; }
+.transfer-state-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.transfer-state-table { overflow-x: auto; }
+.transfer-state-table th, .transfer-state-table td { white-space: nowrap; }
 .transfer-state-dialog table { width: 100%; border-collapse: collapse; margin: 16px 0; }
 .transfer-state-dialog th, .transfer-state-dialog td { padding: 10px; text-align: left; border-bottom: 1px solid #e2e8f0; }
 
