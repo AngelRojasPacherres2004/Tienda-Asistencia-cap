@@ -11,13 +11,13 @@ import { mergeStockInsights, stockInsightsCommonKey } from './stock-insights-ref
 import { CloudDataService, type AnnualGoal, type CompanyRankingData, type OperationalSummary, type StockInsights, type StoreGoal, type SavedTransferGroup } from './cloud-data.service';
 import { nextBirthday } from './next-birthday';
 import { closingCommercialPeriod } from '../lib/currentCommercialPeriod';
-import { mergeCommercialTraffic, availableTrafficMonths, trafficMonthsForStores } from '../lib/commercialTraffic';
+import { mergeCommercialTraffic, availableTrafficMonths, trafficMonthsForStores, conversionTrafficComplete } from '../lib/commercialTraffic';
 
 import { watchTrafficUpdates } from '../lib/trafficRefresh';
 import { teamProductivity } from './team-productivity';
 import { publishedSalesPeriods, publishedSalesDays, averageRecordedPersonnel } from './sales-period-context';
 import { activeWorkerMetrics, workerRoleLabel } from './active-worker-metrics';
-import { conversionComparable, salesCalendarMax, stockPeriodForDate } from './source-cutoffs';
+import { salesCalendarMax, stockPeriodForDate } from './source-cutoffs';
 import { stockTransfers, transferTotals } from './stock-transfers';
 import { aggregateStoreMetrics, stockExtremes, aggregateSellerRanking, dashboardMoneyFormat, dashboardNumberFormat, dashboardPercentFormat, storeRotationRatio } from './inventory-performance';
 import { SectionLoads } from './section-loads';
@@ -396,7 +396,7 @@ export class CommercialDashboardController implements OnInit {
       const monthEnd = `${prefix}-${new Date(year, month, 0).getDate()}`;
       const salesThrough = salesCutoff < monthEnd ? salesCutoff : monthEnd;
       const transactions = rows.length && salesThrough.startsWith(prefix) ? sum(rows, 'transactions') : null;
-      const conversion = traffic != null && traffic > 0 && transactions != null && recorded?.through === salesThrough
+      const conversion = traffic != null && traffic > 0 && transactions != null
         ? transactions / traffic : null;
       return { label, traffic, transactions, conversion, through: recorded?.through };
     });
@@ -461,15 +461,9 @@ export class CommercialDashboardController implements OnInit {
       const rows = this.indexedRows(this.monthlyStoreIndex, [period], ids);
       const transactions = sum(rows, 'transactions');
       const recorded = activeStores.map(store => trafficByStore.get(store.storeId)?.get(month));
-      const traffic = recorded.length && recorded.every(row => row != null)
+      const traffic = recorded.some(row => row != null)
         ? recorded.reduce((total, row) => total + (row?.traffic ?? 0), 0) : null;
-      const monthEnd = `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()}`;
-      const salesThrough = cutoff < monthEnd ? cutoff : monthEnd;
-      const complete = recorded.length > 0 && recorded.every((row, position) => {
-        const closingDate = activeStores[position].closingDate;
-        return row?.through === (closingDate && closingDate < salesThrough ? closingDate : salesThrough);
-      });
-      const conversion = traffic != null && traffic > 0 && complete
+      const conversion = traffic != null && traffic > 0 && rows.length > 0
         ? transactions / traffic : null;
       return { label, transactions, traffic, conversion };
     });
@@ -1445,7 +1439,7 @@ export class CommercialDashboardController implements OnInit {
     for (const card of actions) if (card.action === 'trafficOther') card.title += trafficNote;
     actions.push({ label: 'TICKET PROMEDIO', className: 'ticket-kpi', title: `${this.money(metrics.ticket)}. Fórmula: venta neta ÷ transacciones.`, action: 'ticket', value: this.money(metrics.ticket), valueClass: '' });
     return {
-      actions: actions.map(card => ({ ...card, note: card.action === 'trafficOther' ? trafficNote.trim() : card.action === 'conversion' && this.selectedSalesPeriods().size !== this.selectedPeriods().size ? 'Solo meses con ventas publicadas' : card.action === 'conversion' && metrics.conversion == null && this.data()?.metadata.trafficCutoff !== this.data()?.metadata.salesCutoff ? 'Ventas y tr?fico tienen cortes distintos' : '' })),
+      actions: actions.map(card => ({ ...card, note: card.action === 'trafficOther' ? trafficNote.trim() : card.action === 'conversion' && this.selectedSalesPeriods().size !== this.selectedPeriods().size ? 'Solo meses con ventas publicadas' : card.action === 'conversion' && metrics.conversion != null && !metrics.conversionTrafficComplete ? 'Calculada con el tráfico disponible; puede estar incompleto' : '' })),
       saleM2: this.money(metrics.saleM2), saleM2Title: `${this.money(metrics.saleM2)}. Fórmula: venta neta ÷ área comercial.`, personnel: this.number(metrics.personnel),
       saleCollaborator: this.money(metrics.saleCollaborator, true), saleCollaboratorMissing: metrics.saleCollaborator == null,
       saleCollaboratorTitle: `${this.money(metrics.saleCollaborator)}. Fórmula: venta neta ÷ colaboradores.`,
@@ -2029,7 +2023,7 @@ export class CommercialDashboardController implements OnInit {
       closeLabel: 'Cerrar gráfico de conversión', chartId: 'modal-conversion', chartLabel: 'Evolución mensual de conversión',
       hasData: this.conversionChartHasData(), emptyText: `No hay tráfico registrado para calcular la conversión de ${year}.`,
       option: blackChartText(this.conversionMonthlyOption()), tableLabel: 'Conversión, transacciones y tráfico por mes',
-      headers: ['Mes', 'Conversión', 'Transacciones', 'Tráfico'], legendItems: [{ label: 'Conversión', color: C.navy }],
+      dataNote: 'Conversión = transacciones / tráfico registrado. Puede incluir tráfico incompleto.', headers: ['Mes', 'Conversión', 'Transacciones', 'Tráfico'], legendItems: [{ label: 'Conversión', color: C.navy }],
       rows: this.conversionMonthlyRows().map(row => ({ label: row.label, cells: [
         { value: row.conversion, text: this.percent(row.conversion) }, { value: row.transactions, text: this.number(row.transactions) }, { value: row.traffic, text: this.number(row.traffic) },
       ] })) };
@@ -2038,7 +2032,7 @@ export class CommercialDashboardController implements OnInit {
     const status = this.trafficChartStatus();
     const dataNote = status === 'loading' ? 'Actualizando tráfico…'
       : status === 'error' ? 'No se pudo actualizar el tráfico. Se muestra la última lectura disponible.'
-      : through ? `Último registro de tráfico para esta selección: ${through}.` : '';
+      : through ? `Último registro de tráfico para esta selección: ${through}. Conversión calculada con el tráfico disponible.` : '';
 
     return { ...common, dataNote, loading: status === 'loading', retryTraffic: status === 'error', keepResults: this.trafficChartHasData(), titleId: 'traffic-chart-title', title: `${this.trafficChartLabel()} POR MES`,
       closeLabel: 'Cerrar gráfico de tráfico', chartId: 'modal-traffic', chartLabel: `Evolución mensual de ${this.trafficChartLabel().toLowerCase()}`,
@@ -2612,8 +2606,10 @@ export class CommercialDashboardController implements OnInit {
       // En ACUMULADO usa Ene..corte; al elegir un mes usa solo los días de ese mes.
       annualGrowth: previousYtd ? net / previousYtd - 1 : null, dailyAverage: dailyAverageDivisor ? net / dailyAverageDivisor : null,
       returnRatio: positive > 0 ? sum(ytd, 'notes') / positive : null,
-      conversion: salesTraffic && this.selectedSalesPeriods().size && conversionComparable(cutoff, this.data()?.metadata.trafficCutoff,
-        this.dateRangeActive() ? this.toDate() || this.fromDate() : cutoff) ? tx / salesTraffic : null, ticket: tx ? net / tx : null, saleM2: area && this.selectedSalesPeriods().size ? net / area : null,
+      conversion: salesTraffic > 0 && this.selectedSalesPeriods().size ? tx / salesTraffic : null,
+      conversionTrafficComplete: conversionTrafficComplete(this.recordedTrafficRows(), this.filteredStores(), [...this.selectedSalesPeriods()], cutoff,
+        this.dateRangeActive() ? this.fromDate() : '', this.dateRangeActive() ? this.toDate() || this.fromDate() : ''),
+      ticket: tx ? net / tx : null, saleM2: area && this.selectedSalesPeriods().size ? net / area : null,
       personnel, saleCollaborator: personnel && this.selectedSalesPeriods().size ? net / personnel : null, priceVariation: gross ? (positive - gross) / gross : null,
       sellThrough: this.selectedSalesPeriods().size && canCompareSellThrough && sellThroughStock + sum(ytd, 'received') > 0
         ? units / (sellThroughStock + sum(ytd, 'received'))

@@ -1,4 +1,5 @@
 import { databaseErrorResponse } from "../lib/database-errors.js";
+import { commercialJsonResponse } from "../lib/commercial-json-response.js";
 import { createSecurityAppDomain } from "../domains/security-app.js";
 import { createSecurityLogsDomain } from "../domains/security-logs.js";
 import { createMarketingSalesDomain } from "../domains/marketing-sales.js";
@@ -795,7 +796,7 @@ export async function handler(event) {
       return json(200, await commercialStoreGoals(user));
     }
     if (path === "/commercial/store-transfers" && method === "GET") {
-      return json(200, await commercialStoreTransfers(user, event.queryStringParameters?.view === "sizes"));
+      return commercialJsonResponse(await commercialStoreTransfers(user, event.queryStringParameters?.view === "sizes"), headers);
     }
     if (path === "/commercial/company-ranking" && method === "GET") {
       return json(200, await commercialCompanyRanking(user));
