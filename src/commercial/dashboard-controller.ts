@@ -11,6 +11,7 @@ import { mergeStockInsights, stockInsightsCommonKey } from './stock-insights-ref
 import { CloudDataService, type AnnualGoal, type CompanyRankingData, type OperationalSummary, type StockInsights, type StoreGoal, type SavedTransferGroup } from './cloud-data.service';
 import { nextBirthday } from './next-birthday';
 import { closingCommercialPeriod } from '../lib/currentCommercialPeriod';
+import { interannualDailySales } from '../lib/interannualDailySales';
 import { mergeCommercialTraffic, availableTrafficMonths, trafficMonthsForStores, conversionTrafficComplete } from '../lib/commercialTraffic';
 
 import { watchTrafficUpdates } from '../lib/trafficRefresh';
@@ -357,6 +358,10 @@ export class CommercialDashboardController implements OnInit {
   readonly ticketChartYear = signal(new Date().getFullYear());
   readonly ticketChartSelectedStores = signal<string[]>([]);
   readonly kpiDetailMonth = signal(0);
+  readonly growthDetailMonth = signal(0);
+  private readonly growthDailyRetry = signal(0);
+  private readonly growthDailyLoading = signal(false);
+  private readonly growthDailyData = signal<{ key: string; current: PriceRangeRow[] | null; previous: PriceRangeRow[] | null; error: boolean }>({ key: '', current: null, previous: null, error: false });
   private readonly trafficChartStatus = signal<'ready' | 'loading' | 'error'>('ready');
   private trafficRefreshRequest: Promise<void> | null = null;
   readonly trafficChartType = signal<'METRO' | 'OTHER'>('METRO');
@@ -2103,8 +2108,15 @@ export class CommercialDashboardController implements OnInit {
     const year = this.year(); const previousYear = year - 1;
     const months = Array.from({ length: this.yearOnlyMonthLimit(year) }, (_, index) => index + 1);
     const ids = this.historicalYearStoreIds();
+    const month = this.growthDetailMonth();
+    const daily = this.growthDailyData();
+    const dailyKey = `${year}-${month}`;
+    const matches = (row: PriceRangeRow) => this.categoryMatches(row.category) && this.genderMatches(row.line) && this.lineMatches(row.line) && this.sublineMatches(row.subline);
+    const dailyRows = month ? interannualDailySales({ year, month, salesCutoff: this.data()?.metadata.salesCutoff || '', storeIds: [...ids],
+      currentRows: daily.key === dailyKey && daily.current !== null ? daily.current.filter(matches) : null,
+      previousRows: daily.key === dailyKey && daily.previous !== null ? daily.previous.filter(matches) : null }) : [];
     let currentAccumulated = 0; let previousAccumulated = 0;
-    const rows = months.map(month => {
+    const rows = month ? dailyRows : months.map(month => {
       currentAccumulated += this.zoomSalesNet(year * 100 + month, ids);
       previousAccumulated += this.zoomSalesNet(previousYear * 100 + month, ids);
       const variation = previousAccumulated ? currentAccumulated / previousAccumulated - 1 : null;
@@ -2112,13 +2124,19 @@ export class CommercialDashboardController implements OnInit {
     });
     return {
       moduleId: 'growth-modal', year, years: [year], storeLocked: true, selectedStores: [], stores: [],
+      selectedMonth: month, monthOptions: months.map(value => ({ value, label: this.monthNamesFull[value - 1] })),
+      loading: !!month && (this.growthDailyLoading() || daily.key !== dailyKey),
+      retryGrowth: !!month && daily.key === dailyKey && daily.error,
+      dataNote: month ? this.growthDailyLoading() || daily.key !== dailyKey ? 'Cargando ventas diarias de ambos años…'
+        : daily.error ? 'No se pudo cargar uno de los años. Sus valores se muestran como N/A; puedes reintentar.'
+        : `Acumulado desde el día 1 de ${this.monthNamesFull[month - 1].toLowerCase()}. Corte de ventas: ${this.data()?.metadata.salesCutoff}. Los días posteriores al corte se muestran como N/A.` : '',
       allStoresLabel: 'Alcance seleccionado', titleId: 'growth-title', title: 'TENDENCIA INTERANUAL ACUMULADA VENTAS', showYear: false,
       closeLabel: 'Cerrar tendencia interanual', chartId: 'growth-expanded',
-      chartLabel: `Venta acumulada ${year} frente a ${previousYear}`, hasData: rows.some(row => row.current !== 0 || row.previous !== 0),
-      emptyText: 'No hay ventas comparables para este período.', option: blackChartText(this.growthOption()),
+      chartLabel: `Venta acumulada ${month ? this.monthNamesFull[month - 1] + ' ' : ''}${year} frente a ${previousYear}`, hasData: rows.some(row => (row.current != null && row.current !== 0) || (row.previous != null && row.previous !== 0)),
+      emptyText: 'No hay ventas comparables para este período.', option: blackChartText(month ? this.growthDailyOption(dailyRows) : this.growthOption()),
       hierarchyFilters: this.zoomHierarchyFilters(), hierarchyFilterKeys: ['category', 'gender', 'line', 'subline'],
       tableLabel: `Matriz interanual acumulada ${year} vs ${previousYear}`,
-      headers: ['Mes', `Acum. ${year}`, `Acum. ${previousYear}`, 'Variación'],
+      headers: [month ? 'Día' : 'Mes', `Acum. ${year}`, `Acum. ${previousYear}`, 'Variación'],
       rows: rows.map(row => ({ label: row.label, cells: [
         { value: row.current, text: this.money(row.current) }, { value: row.previous, text: this.money(row.previous) },
         { value: row.variation, text: this.percent(row.variation), className: row.variation != null && row.variation >= 0 ? 'positive' : 'negative' },
@@ -2197,6 +2215,11 @@ export class CommercialDashboardController implements OnInit {
 
   onReactMonthlyModalAction({ type, value }: { type: string; value?: string | number }): void {
     if (type === 'close') this.closeExpandedChart();
+    else if (type === 'growth-month') {
+      const month = Number(value);
+      if (Number.isInteger(month) && month >= 0 && month <= this.yearOnlyMonthLimit(this.year())) this.growthDetailMonth.set(month);
+    }
+    else if (type === 'retry-growth') this.growthDailyRetry.update(value => value + 1);
     else if (type === 'retry-traffic') void this.refreshCommercialTraffic();
     else if (type === 'year' && value != null) this.setTicketChartYear(Number(value));
     else if (type === 'clear-stores') this.ticketChartSelectedStores.set([]);
@@ -4089,6 +4112,27 @@ export class CommercialDashboardController implements OnInit {
       ]
     } as EChartsOption;
   });
+  private growthDailyOption(rows: Array<{ label: string; current: number | null; previous: number | null }>): EChartsOption {
+    const year = this.year();
+    return {
+      animation: false,
+      tooltip: { trigger: 'axis', confine: true, formatter: (params: any[]) => {
+        const row = rows[params[0]?.dataIndex ?? 0];
+        return row ? this.tooltip(`Día ${row.label}`, [
+          { label: `Acumulado ${year}`, value: this.money(row.current) },
+          { label: `Acumulado ${year - 1}`, value: this.money(row.previous) },
+        ]) : '';
+      } },
+      legend: { data: [String(year), String(year - 1)], top: 0, right: 4 },
+      grid: { left: 8, right: 14, top: 36, bottom: 45, containLabel: true },
+      xAxis: { type: 'category', boundaryGap: false, data: rows.map(row => row.label), axisLabel: { interval: 0, hideOverlap: true, fontSize: 10 }, name: 'Día', nameLocation: 'middle', nameGap: 28 },
+      yAxis: { type: 'value', axisLabel: { formatter: (value: number) => this.short(value) }, splitLine: { lineStyle: { color: '#E5E7EB', type: 'dotted' } } },
+      series: [
+        { name: String(year), type: 'line', data: rows.map(row => row.current), connectNulls: false, symbolSize: 4, lineStyle: { color: C.blue, width: 3 }, itemStyle: { color: C.blue }, areaStyle: { color: 'rgba(40,120,208,.10)' } },
+        { name: String(year - 1), type: 'line', data: rows.map(row => row.previous), connectNulls: false, symbolSize: 4, lineStyle: { color: C.slate, width: 2, type: 'dashed' }, itemStyle: { color: C.slate } },
+      ],
+    } as EChartsOption;
+  }
   readonly rankingOption = computed<EChartsOption>(() => {
     const d = this.data(); if (!d) return {};
     const role = this.cloud.accessProfile()?.roleCode || '';
@@ -4798,6 +4842,33 @@ export class CommercialDashboardController implements OnInit {
     } as EChartsOption;
   });
 
+  private readonly growthDailyEffect = effect(onCleanup => {
+    if (!this.data() || this.expandedChart() !== 'growth-detail') return;
+    const month = this.growthDetailMonth();
+    if (!month) return;
+    const year = this.year();
+    if (month > this.yearOnlyMonthLimit(year)) { this.growthDetailMonth.set(0); return; }
+    this.growthDailyRetry();
+    const cutoff = this.data()!.metadata.salesCutoff;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    const key = `${year}-${month}`;
+    this.growthDailyLoading.set(true);
+    const load = async (y: number) => {
+      const prefix = `${y}-${String(month).padStart(2, '0')}`;
+      if (`${prefix}-01` > cutoff) return { rows: null, error: false };
+      try {
+        const rows = await this.loadPriceRangeDailyFile(`dashboard-daily-${prefix}.json`, controller.signal);
+        return { rows: rows.filter(row => row.date?.startsWith(`${prefix}-`)), error: false };
+      } catch { return { rows: null, error: true }; }
+    };
+    void Promise.all([load(year), load(year - 1)]).then(([current, previous]) => {
+      if (controller.signal.aborted) return;
+      this.growthDailyData.set({ key, current: current.rows, previous: previous.rows, error: current.error || previous.error });
+      this.growthDailyLoading.set(false);
+    });
+  });
+
   private readonly sizeSalesEffect = effect(onCleanup => {
     if (!this.data() || this.page() !== 2) return;
     const period = this.sizeSalesPeriod();
@@ -4957,6 +5028,7 @@ export class CommercialDashboardController implements OnInit {
     this.stockInsightsEffect.destroy();
     this.projectionStoreEffect.destroy();
     this.sizeSalesEffect.destroy();
+    this.growthDailyEffect.destroy();
   }
 
   async ngOnInit(): Promise<void> {

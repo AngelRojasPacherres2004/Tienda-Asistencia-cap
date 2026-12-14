@@ -1,3 +1,4 @@
+import MarketingSettings from './pages/MarketingSettings';
 import { canAccessSection, firstAllowedSection } from '../shared/section-catalog.js';
 import { isCommercialSummaryOnly } from '../shared/commercial-summary-only.js';
 import { Component, Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -206,6 +207,7 @@ export default function App() {
     "marketing-incidencias": <Marketing section="incidencias" />,
     "marketing-capacitaciones": <Marketing section="capacitaciones" />,
     "marketing-campanas": <Marketing section="campanas" />,
+    "marketing-ajustes": <MarketingSettings />,
     "marketing-seguidores": <Marketing section="seguidores" />,
     "marketing-servicios": <Marketing section="servicios" />,
     sistemas: ["sistemas", "asistente_comercial"].includes(user.rol) ? <RmsBatchUpload /> : <Dashboard user={user} />,

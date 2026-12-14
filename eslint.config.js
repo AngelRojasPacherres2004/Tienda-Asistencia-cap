@@ -8,6 +8,9 @@ export default [
   {
     ignores: [
       "**/dist/**",
+      "apps/security-admin/app/src/main/assets/web/**",
+      "apps/security-admin/**/build/**",
+      "supabase/functions/security-admin/runtime.js",
       "**/node_modules/**",
       "**/.angular/**",
       ".etl_work/**",

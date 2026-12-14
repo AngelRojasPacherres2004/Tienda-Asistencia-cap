@@ -45,7 +45,7 @@ test('store/type filters and Lima date boundaries apply before pagination', asyn
   const { read, calls } = fixture();
   const result = await read({ tienda_id: '3', observacion_tipo: 'alerta', page: '2' });
   assert.deepEqual(result.rows.map(row => row.id), [1]);
-  for (const expected of [['tienda_id', 3], ['tipo', 'alerta'], ['gte', 'fecha', '2026-11-17T00:00:00-05:00'], ['lte', 'fecha', '2026-11-21T23:59:59.999-05:00'], ['range', 100, 199]]) {
+  for (const expected of [['tienda_id', 3], ['tipo', 'alerta'], ['gte', 'fecha', '2026-11-17T00:00:00-05:00'], ['lte', 'fecha', '2026-11-21T23:59:59.999-05:00'], ['range', 20, 39]]) {
     assert.ok(calls.some(call => JSON.stringify(call) === JSON.stringify(expected)));
   }
 });

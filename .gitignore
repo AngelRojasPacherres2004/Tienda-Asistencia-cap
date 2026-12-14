@@ -48,3 +48,9 @@ DashboardGeneral_Portable_v*.zip
 # Archivos locales del sistema
 .DS_Store
 Thumbs.db
+
+# APKs y claves de firma: los binarios se publican en Supabase Storage
+/artifacts/security-admin/
+
+# Resolución local de dependencias para validar Edge Functions
+/deno.lock

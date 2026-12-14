@@ -12,3 +12,7 @@ verify_jwt = true
 
 [functions.username-login]
 verify_jwt = false
+
+# Valida los JWT de usuarios operativos dentro de la propia función.
+[functions.security-admin]
+verify_jwt = false

@@ -7,9 +7,9 @@ export async function fetchFacebookInsights(url, secretKey, request = fetch, met
       signal: AbortSignal.timeout(10000),
     });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok || body.error) throw new Error(body.error?.code === 190
+    if (!response.ok || body.error) throw Object.assign(new Error(body.error?.code === 190
       ? "El token de Meta no es válido o venció."
-      : "No se pudo consultar la página de Facebook. Revisa sus permisos de lectura.");
+      : "No se pudo consultar la página de Facebook. Revisa sus permisos de lectura."), { status: body.error?.code === 190 ? 400 : 502 });
     if (String(body.id) !== meta.pageId) throw new Error("Respuesta de Facebook no válida.");
     return {
       page: { id: String(body.id), name: body.name || "Página de Facebook",

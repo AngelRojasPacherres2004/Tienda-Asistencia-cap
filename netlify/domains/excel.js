@@ -1,5 +1,6 @@
 import { storePersonnelColumns, storePersonnelLists, personnelChoiceLabel } from '../../shared/store-personnel.js';
 import { attendancePersonName } from "../../shared/attendance.js";
+import { formatExcelWorkbook } from '../../shared/excelPresentation.js';
 export function createExcelDomain({
   createExcelWorkbook, dbError, estadoLabels, fetchAllReportPages,
   httpError, isISODate, progresoLabels, readAllResult, supabase,
@@ -114,6 +115,7 @@ export function createExcelDomain({
   }
 
   async function excelResponse(workbook, filename) {
+    formatExcelWorkbook(workbook);
     const buffer = await workbook.xlsx.writeBuffer();
     const safeFilename = String(filename).replace(/[^a-zA-Z0-9._-]/g, "-");
     return {

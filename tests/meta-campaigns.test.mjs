@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fetchMetaCampaigns} from '../netlify/lib/meta-campaigns.js';
+import {fetchMetaCampaigns,fetchMetaAdPreview} from '../netlify/lib/meta-campaigns.js';
 const config={token:'secret-test',accountId:'act_123'};
+test('vista previa solicita 1080px y verifica propiedad antes de consultar el creativo',async()=>{
+ let calls=0;
+ const images=await fetchMetaAdPreview(config,'456',async(url)=>{calls++;if(calls===1)return Response.json({account_id:'123',creative:{id:'789'}});assert.equal(url.searchParams.get('thumbnail_width'),'1080');assert.equal(url.searchParams.get('thumbnail_height'),'1080');return Response.json({thumbnail_url:'https://scontent.xx.fbcdn.net/large.jpg'});});
+ assert.equal(images.images.length,1);calls=0;
+ await assert.rejects(fetchMetaAdPreview(config,'456',async()=>{calls++;return Response.json({account_id:'999',creative:{id:'789'}});}),/no pertenece/);assert.equal(calls,1);
+});
 test('consulta solo la cuenta configurada y preserva totales únicos y moneda',async()=>{
  const calls=[];
  const result=await fetchMetaCampaigns(config,{period:'last_month'},async(url,options)=>{
@@ -13,4 +19,23 @@ test('consulta solo la cuenta configurada y preserva totales únicos y moneda',a
 test('rechaza períodos inválidos antes de consultar y oculta errores de Meta',async()=>{
  let called=false;await assert.rejects(fetchMetaCampaigns(config,{period:'bad'},async()=>{called=true;}),/no válido/);assert.equal(called,false);
  await assert.rejects(fetchMetaCampaigns(config,{},async()=>Response.json({error:{code:190,message:'secret-test'}},{status:400})),/venció/);
+});
+
+test('conjuntos y anuncios se consultan dentro de la cuenta y con sus padres y cursor',async()=>{
+ for(const level of ['adsets','ads']){
+ const result=await fetchMetaCampaigns(config,{level,campaignId:'1234',...(level==='ads'?{adsetId:'5678'}:{}),after:'next_1'},async(url)=>{
+ const u=new URL(url);assert.ok(u.pathname.startsWith('/v26.0/act_123'));
+ if(u.pathname.endsWith('/'+level)){
+ assert.equal(u.searchParams.get('after'),'next_1');const filters=JSON.parse(u.searchParams.get('filtering'));assert.deepEqual(filters[0],{field:'campaign.id',operator:'EQUAL',value:'1234'});
+ if(level==='ads')assert.equal(filters[1].value,'5678');
+ return Response.json({data:[{id:'789',name:'Prueba',daily_budget:'1500',campaign:{id:'1234',name:'Padre'},adset:{id:'5678',name:'Conjunto'},creative:{id:'4',body:'Texto',image_url:'https://scontent.xx.fbcdn.net/image.jpg',thumbnail_url:'https://example.invalid/image.jpg'},insights:{data:[{spend:'0',cpm:'1.5'}]}}]});
+ }
+ return Response.json(u.pathname.endsWith('/insights')?{data:[]}:{id:'act_123',currency:'USD'});
+ });
+ assert.equal(result.level,level);assert.equal(result.campaigns[0].dailyBudgetMinor,1500);assert.equal(result.campaigns[0].metrics.spend,0);assert.equal(result.campaigns[0].campaign.id,'1234');assert.equal(result.campaigns[0].creative.body,'Texto');assert.deepEqual(result.campaigns[0].creative.images,['https://scontent.xx.fbcdn.net/image.jpg']);
+ }
+});
+
+test('rechaza niveles e identificadores ajenos antes de hacer solicitudes',async()=>{
+ for(const query of [{level:'unknown'},{level:'ads',campaignId:'../me'},{level:'ads',adsetId:'123'},{level:'adsets',campaignId:'1',adsetId:'2'}])await assert.rejects(fetchMetaCampaigns(config,query,()=>{throw Error('no debe consultar');}),/no válido|no válida|Selecciona/);
 });

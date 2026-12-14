@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+def releaseVersion = new groovy.json.JsonSlurper().parse(file('../version.json'))
+def signingFile = rootProject.file('signing.properties')
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+android {
+    namespace 'pe.almacenremates.seguridad'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'pe.almacenremates.seguridad'
+        minSdk 26
+        targetSdk 35
+        versionCode releaseVersion.version_code
+        versionName releaseVersion.version_name
+        buildConfigField 'String', 'SITE_URL', '"https://appassets.androidplatform.net"'
+    }
+    buildFeatures { buildConfig true }
+    defaultConfig { buildConfigField 'String', 'API_URL', '"https://xtnihjzqnxozbotymoma.supabase.co/functions/v1/security-admin"' }
+    signingConfigs {
+        if (signingFile.exists()) release {
+            storeFile rootProject.file(signing.storeFile)
+            storePassword signing.storePassword
+            keyAlias signing.keyAlias
+            keyPassword signing.keyPassword
+        }
+    }
+    buildTypes {
+        release {
+            if (signingFile.exists()) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    doFirst { if (!signingFile.exists()) throw new GradleException('Falta signing.properties: no publicar un APK sin firma de actualización.') }
+}

@@ -163,6 +163,9 @@ const catalog = {
       "icon": "Users"
     },
     {
+      "id": "marketing-ajustes", "label": "Ajustes de Meta", "icon": "Settings", "hidden": true
+    },
+    {
       "id": "marketing-seguidores",
       "label": "Seguidores por redes",
       "group": "Campañas",

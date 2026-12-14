@@ -299,6 +299,7 @@ export function createOperationsDomain({
   }
 
   const { securityAdminReport } = createSecurityDomain({
+    createExcelWorkbook, excelResponse,
     supabase, dbError, httpError, todayISO, isISODate, fetchAllReportPages, isSecurityIncident, csvLine, businessDate, formatLimaTime, humanize,
   });
 

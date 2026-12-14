@@ -74,6 +74,8 @@ export default function MetasComerciales() {
       const book = new ExcelJS.Workbook(), sheet = book.addWorksheet('Metas');
       sheet.addRow(['TIENDA', ...GOAL_MONTHS]); stores.forEach(s => sheet.addRow([s.codigo || s.nombre]));
       sheet.getRow(1).font = { bold:true }; sheet.getColumn(1).width = 28;
+      const { formatExcelWorkbook } = await import('../../shared/excelPresentation.js');
+      formatExcelWorkbook(book);
       const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const link = document.createElement('a'); link.href = url; link.download = `Plantilla_metas_${year}_${rubro || 'rubro'}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) { setNotice({ type:'error', text:error.message }); }

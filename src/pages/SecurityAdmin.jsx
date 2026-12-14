@@ -56,13 +56,13 @@ export default function SecurityAdmin({ user, selectedKind, onKindChange, sideba
   const download = async () => {
     setExporting(true); setError("");
     try {
-      const response = await fetch(apiUrl(`/seguridad-central?${query}&export=1`), { credentials: "include", headers: securityAppHeaders() });
+      const response = await fetch(apiUrl(`/seguridad-central?${query}&export=xlsx`), { credentials: "include", headers: securityAppHeaders() });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "No se pudo generar el reporte.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = kind === "personal" ? `personal-seguridad-${storeId || "todas"}.csv` : `seguridad-${kind}-${storeId || "todas"}-${from}-${to}.csv`;
+      anchor.download = kind === "personal" ? `personal-seguridad-${storeId || "todas"}.xlsx` : `seguridad-${kind}-${storeId || "todas"}-${from}-${to}.xlsx`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -84,15 +84,19 @@ export default function SecurityAdmin({ user, selectedKind, onKindChange, sideba
         {kind !== "personal" && <><label>Desde<input type="date" value={from} max={to} onChange={event => update(setFrom, event.target.value)} /></label><label>Hasta<input type="date" value={to} min={from} max={todayISO()} onChange={event => update(setTo, event.target.value)} /></label></>}
         <button type="button" className="button button--soft" disabled={!validRange || exporting} onClick={download}><Download size={16} />{exporting ? "Preparando…" : storeId ? "Descargar tienda" : "Descargar consolidado"}</button>
       </div>
+    </section>
+    {kind === "trafico" && <TrafficHourMatrix coloredHeatmap key={storeId} user={user} tiendaId={storeId} scopeName={stores.find(store => String(store.id) === storeId)?.nombre || "Todas las tiendas"} currentMonth refreshKey={retry} />}
+    <section className="panel security-admin-panel" aria-label="Listado de registros de seguridad">
+      <h2>{kind === "trafico" ? "Listado de tráfico" : "Listado de registros"}</h2>
       {!result ? <Loading /> : result.rows.length ? <>
         <div className="security-admin-table-wrap"><table className="security-admin-table"><thead><tr>{kind === "personal"
           ? <><th>Persona</th><th>Tienda</th><th>DNI</th><th>Cargo</th><th>Teléfono</th><th>Estado</th></>
           : kind === "observaciones" ? <><th>Fecha</th><th>Tienda</th><th>Tipo</th><th>Área</th><th>Observación</th></> : <><th>Fecha</th><th>Tienda</th><th>Registro</th><th>Horario / tipo</th><th>Visitantes / unidades</th><th>Estado</th><th>Detalle</th></>}</tr></thead><tbody>
           {result.rows.map(row => kind === "personal" ? <tr key={row.id}><td>{row.nombres} {row.apellidos}</td><td>{row.tienda}</td><td>{row.dni}</td><td>{row.rol === "jefe_seguridad" ? "Jefe de seguridad" : "Seguridad"}</td><td>{row.telefono || "—"}</td><td><StatusBadge value={row.estado} /></td></tr>
             : kind === "observaciones" ? <tr key={row.id}><td>{formatDate(row.fecha, {hour:"2-digit",minute:"2-digit"})}</td><td>{row.tienda}</td><td><strong>{row.tipo}</strong></td><td>{row.area}</td><td style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{row.descripcion}</td></tr> : <tr key={row.id}><td>{formatDate(row.fecha)}</td><td>{row.tienda}</td><td>{row.tipo_registro}</td><td>{row.rango_hora || [row.hora_evento, row.tipo_incidencia].filter(Boolean).join(" · ") || "—"}</td><td>{row.tipo_registro === "Tráfico" ? row.visitantes : row.unidades_afectadas || "—"}</td><td>{row.estado}</td><td>{row.descripcion || "—"}</td></tr>)}</tbody></table></div>
-        <Pagination page={page} pages={Math.max(1, Math.ceil(result.total / 100))} onChange={setPage} />
+        <p role="status">Mostrando {(page - 1) * 20 + 1}–{Math.min(page * 20, result.total)} de {result.total} registros. Máximo 20 por página.</p>
+        <Pagination page={page} pages={Math.max(1, Math.ceil(result.total / 20))} onChange={setPage} />
       </> : <EmptyState icon={ShieldCheck} title="Sin registros" text="No hay datos para los filtros seleccionados." />}
     </section>
-    {kind === "trafico" && <TrafficHourMatrix key={storeId} user={user} tiendaId={storeId} scopeName={stores.find(store => String(store.id) === storeId)?.nombre || "Todas las tiendas"} currentMonth refreshKey={retry} />}
   </>;
 }
