@@ -51,6 +51,9 @@
 .portal-login__photo.has-photo { border-color:#159180; background:#f0faf7; color:#158578; }
 .portal-login__footer { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 0 20px; border-top:1px solid #ffffff26; color:#d0deea; font-size:11px; }
 .portal-login__footer > span + span { display:flex; align-items:center; gap:7px; }
+.portal-login__footer nav { display:flex; flex-wrap:wrap; gap:8px 18px; }
+.portal-login__footer a { color:inherit; text-underline-offset:3px; }
+.portal-login__footer a:focus-visible { outline:2px solid #fff; outline-offset:4px; }
 .portal-login__footer i { width:5px; height:5px; background:#e51d35; border-radius:50%; }
 .portal-login__spinner { animation:portal-login-spin 1s linear infinite; }
 @keyframes portal-login-spin { to { transform:rotate(360deg); } }
