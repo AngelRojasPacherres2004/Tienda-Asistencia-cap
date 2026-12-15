@@ -10,7 +10,11 @@
     "build": "npm run generate:commercial-icons && vite build",
     "generate:commercial-icons": "node scripts/generate-commercial-icons.mjs",
     "preview": "vite preview",
-    "check": "eslint . --max-warnings=0"
+    "check": "eslint . --max-warnings=0",
+    "android:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-security-app.ps1",
+    "android:publish": "node --env-file=.env scripts/publish-security-app.mjs",
+    "security:edge:build": "node scripts/build-security-edge.mjs",
+    "security:edge:deploy": "node scripts/build-security-edge.mjs && npx supabase functions deploy security-admin --remote=xtnihjzqnxozbotymoma --use-api --no-verify-jwt"
   },
   "dependencies": {
     "@preact/signals-core": "1.14.5",

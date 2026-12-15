@@ -58,7 +58,8 @@ export default function Layout({ user, page, onNavigate, onLogout, onStoreChange
     try { localStorage.setItem("app-theme", next); } catch { /* Keep switching available when storage is disabled. */ }
   };
   const toggleMarketingTheme = () => setLightMode(marketingTheme !== "light");
-  const canOpenSettings = canAccessSection(user, "ajustes-zonal");
+  const settingsPage = user.rol === "marketing" ? "marketing-ajustes" : "ajustes-zonal";
+  const canOpenSettings = canAccessSection(user, settingsPage);
   const items = sectionsForRole(user.rol).filter(item => !item.hidden && canAccessSection(user, item.id));
   const navigationItems = [...items];
   if (canUseMailbox) navigationItems.splice(Math.ceil(items.length / 2), 0, { id: "bandeja", label: "Bandeja de mensajes", icon: "MessageSquareText" });
@@ -86,7 +87,7 @@ export default function Layout({ user, page, onNavigate, onLogout, onStoreChange
           ); })}
         </nav>
         <div className="sidebar__footer">
-          {canOpenSettings && userMenuOpen && <button className="logout-button" onClick={() => { setUserMenuOpen(false); onNavigate("ajustes-zonal"); }}><Settings size={18} /><span>Ajustes</span></button>}
+          {canOpenSettings && userMenuOpen && <button className="logout-button" onClick={() => { setUserMenuOpen(false); onNavigate(settingsPage); }}><Settings size={18} /><span>Ajustes</span></button>}
           <div className={`user-chip ${isStoreSecurity ? "user-chip--security" : ""}`} role={canOpenSettings ? "button" : undefined} tabIndex={canOpenSettings ? 0 : undefined} aria-expanded={canOpenSettings ? userMenuOpen : undefined} aria-label={canOpenSettings ? "Abrir menú de usuario" : undefined} onClick={() => { if (canOpenSettings) setUserMenuOpen(value => !value); }} onKeyDown={event => { if (canOpenSettings && ["Enter", " "].includes(event.key)) { event.preventDefault(); setUserMenuOpen(value => !value); } if (event.key === "Escape") setUserMenuOpen(false); }}>
             {!['jefe_tienda', 'asistente_tienda'].includes(user.rol) && !hidePersonInitials && <span>{(user.nombres || user.usuario || "U").charAt(0).toUpperCase()}</span>}
             <div title={`${user.nombres || ""} ${user.apellidos || ""}`.trim()}><strong>{conciseUserName(user)}</strong><small>{['jefe_tienda', 'asistente_tienda'].includes(user.rol) || isStoreSecurity ? roleLabels[user.rol] : compactRoleLabels[user.rol] || roleLabels[user.rol] || user.rol}{!['jefe_tienda', 'asistente_tienda'].includes(user.rol) && user.dni ? ` · DNI ${user.dni}` : ""}</small>{isStoreSecurity && <small className="user-chip__store">Tienda: {storeName || "Sin tienda asignada"}</small>}{['jefe_tienda', 'asistente_tienda'].includes(user.rol) && storeName && <small title={[storeName, activeAlias].filter(Boolean).join(' · ')}>{storeName}{activeAlias && activeAlias !== storeName ? ` · ${activeAlias}` : ''}</small>}</div>

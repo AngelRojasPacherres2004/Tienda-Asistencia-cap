@@ -15,5 +15,5 @@ test('consulta Meta desde el servidor sin devolver credenciales', async () => {
 test('rechaza otra página y tokens vencidos sin mostrar el token', async () => {
  const config={token:'private-test-token',pageId:'123'};
  await assert.rejects(fetchFacebookInsights(null,null,async()=>Response.json({id:'456'}),config),/no válida/);
- await assert.rejects(fetchFacebookInsights(null,null,async()=>Response.json({error:{code:190,message:'private-test-token'}},{status:400}),config),/venció/);
+ await assert.rejects(fetchFacebookInsights(null,null,async()=>Response.json({error:{code:190,message:'private-test-token'}},{status:400}),config),error=>error.status===400&&/venció/.test(error.message)&&!error.message.includes('private-test-token'));
 });

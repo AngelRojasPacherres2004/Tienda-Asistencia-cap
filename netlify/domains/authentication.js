@@ -49,7 +49,7 @@ export function createAuthenticationDomain({ supabase, bodyOf, requireFields, cl
   async function credentialPermissions(user) {
     await requireSystemsCredentialAdmin(user);
     const { data, error } = await readAllResult(supabase.from("usuarios")
-      .select("id,nombres,apellidos,usuario,rol,estado,cambio_credenciales_pendiente,acceso_solo_resumen_comercial,secciones_permitidas")
+      .select("id,nombres,apellidos,usuario,rol,estado,tienda_id,tiendas!usuarios_tienda_id_fkey(nombre),cambio_credenciales_pendiente,acceso_solo_resumen_comercial,secciones_permitidas")
       .eq("estado", "activo").neq("password", disabledPassword).not("usuario", "is", null), "nombres");
     if (error) throw dbError(error);
     return { accounts: data || [] };

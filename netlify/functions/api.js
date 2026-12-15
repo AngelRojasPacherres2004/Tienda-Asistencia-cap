@@ -11,7 +11,8 @@ import { readRows } from "../lib/read-rows.js";
 import { createReportQueries } from "../lib/report-queries.js";
 import { retrySupabaseRead } from "../lib/retry-supabase-fetch.js";
 import { fetchFacebookInsights } from "../lib/facebook-insights.js";
-import { fetchMetaCampaigns } from "../lib/meta-campaigns.js";
+import { fetchMetaCampaigns, fetchMetaAdPreview } from "../lib/meta-campaigns.js";
+import {resolveMetaConnection,encryptMetaToken} from '../lib/meta-connection.js';
 import { businessDate, addDays, attendanceCounts, courseProgress, rotationCounts, employmentPeriods, pendingAttendance } from "../../shared/metrics.js";
 import { createClient } from "@supabase/supabase-js";
 import jwt from "jsonwebtoken";
@@ -823,18 +824,37 @@ export async function handler(event) {
 
     if (path === "/marketing/sales" && method === "GET") { ensureAuth(event, "marketing"); return json(200, await marketingSales(event, user)); }
     if (path === "/marketing" && method === "GET") { ensureAuth(event, "marketing"); return json(200, await getMarketingData(user)); }
+    if (path === '/marketing/meta-settings' && ['GET','PUT'].includes(method)) {
+      ensureAuth(event,'marketing');
+      if (method === 'GET') { const meta=await resolveMetaConnection(supabase,jwtSecret());return json(200,{configured:Boolean(meta.token),updatedAt:meta.updatedAt}); }
+      const token=bodyOf(event).token;
+      if(typeof token!=='string'||!/^EAA[A-Za-z0-9]{20,8192}$/.test(token))throw httpError('Introduce un token de Meta válido.',400);
+      const meta=await resolveMetaConnection(supabase,jwtSecret());
+      let facebook;
+      try { facebook=await fetchFacebookInsights(null,null,fetch,{token,pageId:meta.pageId}); }
+      catch(error) { throw httpError(error.message || 'No se pudo validar la conexión con Facebook.',error.status===400?400:502); }
+      let campaignWarning='';try{await fetchMetaCampaigns({...meta,token});}catch{campaignWarning='Facebook funciona, pero Meta Ads requiere revisar los permisos de la cuenta publicitaria.';}
+      const updatedAt=new Date().toISOString();
+      const {error}=await supabase.from('marketing_meta_connection').upsert({id:true,token_encrypted:encryptMetaToken(token,jwtSecret()),updated_at:updatedAt,updated_by:user.id});
+      if(error)throw httpError('No se pudo guardar la conexión con Meta.',503);
+      return json(200,{configured:true,updatedAt,page:facebook.page,campaignWarning});
+    }
     if (path === "/marketing/meta-campaigns" && method === "GET") {
       ensureAuth(event, "marketing");
       try {
-        return json(200, await fetchMetaCampaigns({ token: process.env.META_ACCESS_TOKEN, accountId: process.env.META_AD_ACCOUNT_ID }, event.queryStringParameters || {}));
+        return json(200, await fetchMetaCampaigns(await resolveMetaConnection(supabase,jwtSecret()), event.queryStringParameters || {}));
       } catch (error) {
         throw httpError(error.message || "No se pudieron consultar las campañas de Meta.", 502);
       }
     }
+    if (path === "/marketing/meta-ad-preview" && method === "GET") {
+      ensureAuth(event, "marketing");
+      return json(200, await fetchMetaAdPreview(await resolveMetaConnection(supabase,jwtSecret()),event.queryStringParameters?.adId));
+    }
     if (path === "/marketing/facebook-insights" && method === "GET") {
       ensureAuth(event, "marketing");
       try {
-        return json(200, await fetchFacebookInsights(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, fetch, { token: process.env.META_ACCESS_TOKEN, pageId: process.env.META_PAGE_ID }));
+        return json(200, await fetchFacebookInsights(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, fetch, await resolveMetaConnection(supabase,jwtSecret())));
       } catch (error) {
         console.error("Facebook insights:", error instanceof Error ? error.message : error);
         const message = error instanceof Error && /token de Meta/.test(error.message)

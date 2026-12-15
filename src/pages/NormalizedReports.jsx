@@ -170,7 +170,23 @@ export default function NormalizedReports({ user }) {
     try {
       const active = { ...filters, year: Number(filters.year), month: filters.month ? Number(filters.month) : "",
         day: filters.day ? Number(filters.day) : "" };
-      if (type === "detail") {
+      if (type === "xlsx") {
+        const applied = productFilters ? active : { ...active, rubro: "", gender: "", linea: "", sublinea: "" };
+        const result = await api(`/commercial/annual-reports/links?${paramsOf({ ...applied, kind })}`);
+        const rows = [];
+        for (const file of result.files) {
+          for await (const row of rowsFrom(fetch(file.url, { credentials: "same-origin" }).then(response => ({ response })))) {
+            if (!matchesAnnualRow(row, applied, kind, catalog?.cutoffs?.[kind])) continue;
+            if (rows.length >= 100000) throw new Error("El Excel con formato admite hasta 100,000 filas. Filtra por tienda o día, o utiliza el CSV completo.");
+            rows.push(Object.fromEntries(result.columns.map(key => [ANNUAL_REPORT_LABELS[key] || key, row[key] ?? ""])));
+          }
+          setProgress(rows.length.toLocaleString('es-PE'));
+        }
+        if (!rows.length) throw new Error("No hay registros para estos filtros.");
+        const { exportExcel } = await import('../lib/excelExport.js');
+        await exportExcel(`detalle-${kind}-${filters.year}-${filters.month.padStart(2, "0")}.xlsx`, rows, 'Detalle');
+        setMessage({ type: "success", text: `${rows.length.toLocaleString('es-PE')} filas descargadas en Excel.` });
+      } else if (type === "detail") {
         const applied = productFilters ? active : { ...active, rubro: "", gender: "", linea: "", sublinea: "" };
         const name = `detalle-${kind}-${filters.year}-${filters.month.padStart(2, "0")}.csv`;
         let handle = null;
@@ -219,6 +235,7 @@ export default function NormalizedReports({ user }) {
         {field("Sublínea", "sublinea", [["", "Todas"], ...sublines.map(value => [value])], !filters.linea)}
       </div>
       <div className="annual-reports__actions">
+        <button type="button" className="button button--primary" disabled={!!busy || !filters.year || !filters.month || !selectedStores.length || !kindAvailable} onClick={() => run("xlsx")}><FileSpreadsheet size={16}/>{busy === "xlsx" ? `Preparando ${progress || "…"}` : "Descargar detalle Excel"}</button>
         <label>Detalle<select value={kind} onChange={event => { setKind(event.target.value); setFilters(current => ({ ...current, month: "", day: "" })); }}>{visibleReports.map(item =>
           <option key={item.id} value={item.id} disabled={!item.years.includes(Number(filters.year))}>{item.label}{item.years.includes(Number(filters.year)) ? "" : " · sin datos"}</option>)}</select></label>
         <button type="button" className="button button--primary" disabled={!!busy || !filters.year || !filters.month || !selectedStores.length || !kindAvailable || exceedsExcel} onClick={() => run("detail")}><Download size={16}/>{busy === "detail" ? `Descargando ${progress || "…"}` : "Descargar detalle CSV"}</button>

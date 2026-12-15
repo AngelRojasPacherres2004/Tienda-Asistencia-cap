@@ -247,6 +247,7 @@ test('transfer modal loads only candidate SKUs from the compact file', async () 
   subject.storeTransferRoutes = signal(null);
   subject.storeTransferStores = signal([]);
   subject.stockTransfersError = signal(''); subject.transferStore = signal('');
+  subject.transferSizeData = signal({ rows: [], stores: [], sourceStoreIds: [] });
   subject.cloud = { accessProfile: () => null, remoteEnabled: () => true, availableFiles: () => [] };
   subject.ensurePredictiveDetail = async () => {}; subject.predictiveDetailLoaded = () => true; subject.predictiveIndex = () => new Map();
   subject.stockTransferProductsData = signal([]);
@@ -280,6 +281,7 @@ test('store transfer detail uses authorized server routes instead of a scoped st
   subject.storeTransferRoutes = signal(null);
   subject.storeTransferStores = signal([]);
   subject.stockTransfersError = signal(''); subject.transferStore = signal('');
+  subject.transferSizeData = signal({ rows: [], stores: [], sourceStoreIds: [] });
   subject.cloud = { accessProfile: () => ({ scopeType: 'store', stores: ['A'] }), storeTransfers: async () => ({ products: [{ productId: 'P1' }], stores: [{ storeId: 'A' }], routes: [{ source: 'A', destination: 'B' }] }) };
   subject.loadDetail = async () => { throw new Error('Unexpected scoped stock download'); };
   await subject.ensureStockTransfers();
@@ -319,4 +321,17 @@ test('una publicación antigua usa el monolito y filtra los años requeridos', a
   const rows = await subject.loadYearDetail('dashboard-detail.json', 'rows', [2025]);
   assert.deepEqual(requested, ['dashboard-detail-2025.json', 'dashboard-detail.json']);
   assert.deepEqual(Array.from(rows, row => row.periodId), [202501]);
+});
+
+
+test('transfer candidates wait for the size matrix and preserve its loading error', async () => {
+  const subject = new exports.Subject();
+  subject.stockTransfersError = signal(''); subject.transferSizeData = signal(null);
+  subject.transferSizeError = signal('No se pudo consultar la matriz por talla.');
+  let matrixLoads = 0;
+  subject.loadTransferSizeMatrix = async () => { matrixLoads++; };
+  subject.loadDetail = async () => { throw new Error('No debe descargar candidatos sin matriz'); };
+  await subject.ensureStockTransfers();
+  assert.equal(matrixLoads, 1);
+  assert.equal(subject.stockTransfersError(), 'No se pudo consultar la matriz por talla.');
 });
