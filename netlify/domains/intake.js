@@ -1,14 +1,8 @@
 export function createIntakeDomain({
-  allowedAnnualStores, ANNUAL_DETAIL_COLUMNS, ANNUAL_REPORT_KINDS,
-  annualMonthlyReportPath, annualMonthlySummaryPath, annualReportPath,
-  annualSummaryPath, bodyOf, buildAnnualSummaryWorkbook,
-  COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
+  bodyOf, COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
   commercialAssistantMessages, commercialBatchCutoffPath, commercialBatchPath, commercialBatchSources,
-  currentCommercialAccess, dbError, excelResponse, gunzipSync, httpError,
-  join, jwt, jwtSecret, NORMALIZED_REPORTS, normalizedReportPath,
-  parseAnnualFilters, publishedCommercialRelease, randomUUID, readFile, readdir,
-  resolve, summarizeAnnualReports, supabase, SYSTEM_SOURCES,
-  SYSTEM_UPLOAD_CHUNK_SIZE, systemManifestPath, systemPartPath,
+  currentCommercialAccess, dbError, httpError, jwt, jwtSecret, randomUUID,
+  supabase, SYSTEM_SOURCES, SYSTEM_UPLOAD_CHUNK_SIZE, systemManifestPath, systemPartPath,
   validateBatchChecksum, validateBatchId, validateCommercialBatchFile, validateCutoff, validateSystemUpload,
 }) {
   const systemsStorage = () => supabase.storage.from("dashboard-data");
@@ -176,8 +170,11 @@ export function createIntakeDomain({
     let validated;
     try { validated = validateSystemUpload(input); }
     catch (error) { throw httpError(error.message, 400); }
-    if (validated.extension !== ".parquet") {
-      throw httpError("El lote operativo solo acepta archivos .parquet.", 400);
+    if (![".parquet", ".xlsx"].includes(validated.extension)) {
+      throw httpError("El lote operativo acepta Excel .xlsx o Parquet.", 400);
+    }
+    if (input.source === "stock" && input.stockCutoffConfirmed !== true) {
+      throw httpError("Confirma que el saldo de stock corresponde a la fecha de corte seleccionada.", 400);
     }
     const { data: registeredBatch } = await systemsStorage().info(commercialBatchPath(input.batchId));
     if (registeredBatch) throw httpError("El lote ya fue registrado.", 409);
@@ -194,6 +191,7 @@ export function createIntakeDomain({
     const receipt = jwt.sign({ purpose: "commercial-batch-upload", userId: sessionUser.id,
       batchId: input.batchId, cutoff: input.cutoff, uploadId, source: input.source,
       fileName: input.fileName.trim(), fileSize: input.fileSize, sha256: input.sha256,
+      stockCutoffConfirmed: input.stockCutoffConfirmed === true,
       chunks: validated.chunks },
     jwtSecret(), { expiresIn: "3h" });
     return { chunkSize: SYSTEM_UPLOAD_CHUNK_SIZE, parts, receipt };
@@ -230,8 +228,8 @@ export function createIntakeDomain({
       catch (error) { throw httpError(error.message, 400); }
       try { validateBatchChecksum(ticket.sha256); }
       catch (error) { throw httpError(error.message, 400); }
-      if (validated.extension !== ".parquet") {
-        throw httpError("El lote operativo solo acepta archivos .parquet.", 400);
+      if (![".parquet", ".xlsx"].includes(validated.extension)) {
+        throw httpError("El lote operativo acepta Excel .xlsx o Parquet.", 400);
       }
       if (ticket.chunks !== validated.chunks) throw httpError("La cantidad de partes no coincide.", 400);
       const paths = Array.from({ length: ticket.chunks }, (_, index) => systemPartPath(ticket.uploadId, index));
@@ -244,7 +242,10 @@ export function createIntakeDomain({
           }
         }
       }
-      files.push({ source: ticket.source, fileName: ticket.fileName, fileSize: ticket.fileSize,
+      if (ticket.source === "stock" && ticket.stockCutoffConfirmed !== true) {
+        throw httpError("Falta confirmar el corte del stock.", 400);
+      }
+      files.push({ stockCutoffConfirmed: ticket.stockCutoffConfirmed === true, source: ticket.source, fileName: ticket.fileName, fileSize: ticket.fileSize,
         sha256: ticket.sha256, chunkSize: SYSTEM_UPLOAD_CHUNK_SIZE, parts: paths });
     }
     const manifest = { id: batchId, cutoff, files, uploadedBy: sessionUser.id,
@@ -290,7 +291,7 @@ export function createIntakeDomain({
 
   async function commercialBatchesList(sessionUser) {
     await assertBatchPublisher(sessionUser);
-    const [{ data, error }, { data: releases, error: releaseError }, { data: statuses, error: statusError }] = await Promise.all([
+    const [{ data, error }, { data: statuses, error: statusError }, { data: releases, error: releaseError }] = await Promise.all([
       systemsStorage().list("commercial-intake", {
       limit: 20, sortBy: { column: "created_at", order: "desc" },
       }),
@@ -327,259 +328,6 @@ export function createIntakeDomain({
       lastProcessedCutoff: lastProcessed?.sales_cutoff || null,
       lastProcessedVersion: lastProcessed?.version || null,
     };
-  }
-
-  async function normalizedReportCatalog(sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const release = await publishedCommercialRelease();
-    const manifestPath = `commercial-reports/${release.version}/manifest.json`;
-    const result = await systemsStorage().download(manifestPath);
-    if (result.error || !result.data) {
-      return { release: { version: release.version, salesCutoff: release.sales_cutoff, stockCutoff: release.stock_cutoff },
-        reports: [], stores: [], ready: false };
-    }
-    let manifest;
-    try { manifest = JSON.parse(await result.data.text()); }
-    catch { throw httpError("El catálogo de reportes no se pudo leer.", 503); }
-    if (manifest.releaseId !== release.id || manifest.version !== release.version || !Array.isArray(manifest.files)) {
-      throw httpError("Los reportes no coinciden con la publicación comercial actual.", 503);
-    }
-    const kinds = access.role === "coach" ? ["ventas"] : NORMALIZED_REPORTS.map(item => item.id);
-    const files = manifest.files.filter(file => kinds.includes(file.kind) && access.storeIds.includes(file.storeId)
-      && file.path === normalizedReportPath(release.version, file.kind, file.storeId));
-    const stores = [...new Set(files.map(file => file.storeId))].sort().map(storeId => ({
-      id: storeId, name: manifest.storeNames?.[storeId] || storeId,
-    }));
-    return { release: { version: release.version, salesCutoff: release.sales_cutoff, stockCutoff: release.stock_cutoff },
-      reports: NORMALIZED_REPORTS.filter(item => kinds.includes(item.id)).map(item => ({ ...item,
-        stores: files.filter(file => file.kind === item.id).map(file => file.storeId) })),
-      stores, ready: true };
-  }
-
-  async function normalizedReportLink() {
-    // La ruta heredada firma CSV de un año completo; mientras se exijan descargas
-    // mensuales no debe quedar como vía alternativa al límite del módulo actual.
-    throw httpError("La descarga anual está temporalmente deshabilitada. Usa Análisis y cifras y selecciona un mes.", 410);
-  }
-
-  let annualManifestCache = null;
-  async function annualReportManifest() {
-    if (annualManifestCache && Date.now() < annualManifestCache.expires) return annualManifestCache.promise;
-    const promise = loadAnnualReportManifest().catch(error => {
-      if (annualManifestCache?.promise === promise) annualManifestCache = null;
-      throw error;
-    });
-    annualManifestCache = { promise, expires: Date.now() + 30_000 };
-    return promise;
-  }
-
-  async function loadAnnualReportManifest() {
-    const release = await publishedCommercialRelease();
-    // En local se prefiere la partición mensual; la versión anual sigue disponible como respaldo.
-    const localRoots = [resolve(process.cwd(), ".etl_work"), resolve(process.cwd(), "..", ".etl_work")];
-    const availableLocal = process.env.CONTEXT === "production" ? [] : (await Promise.all(localRoots.map(async root => {
-      try { return (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()
-        && entry.name.startsWith("annual-reports-monthly")).map(entry => join(root, entry.name)); }
-      catch { return []; }
-    }))).flat();
-    const localDirectories = process.env.CONTEXT === "production" ? [] : [
-      ...(process.env.ANNUAL_REPORTS_DIR ? [process.env.ANNUAL_REPORTS_DIR] : []),
-      ...availableLocal,
-      resolve(process.cwd(), "..", ".etl_work", `annual-reports-monthly-${release.sales_cutoff}-v3`),
-      resolve(process.cwd(), "..", ".etl_work", `annual-reports-monthly-${release.sales_cutoff}`),
-      resolve(process.cwd(), "..", ".etl_work", "annual-reports-monthly"),
-      resolve(process.cwd(), "..", ".etl_work", "annual-reports"),
-    ];
-    let latestLocal = null;
-    for (const localDirectory of localDirectories) {
-      try {
-        const local = JSON.parse(await readFile(join(localDirectory, "manifest.json"), "utf8"));
-        if (local.cutoffs?.ventas <= release.sales_cutoff
-          && local.cutoffs?.stock <= release.stock_cutoff
-          && [2, 3].includes(local.schemaVersion)
-          && (!latestLocal || local.cutoffs.ventas > latestLocal.manifest.cutoffs.ventas))
-          latestLocal = { release, manifest: { ...local, version: release.version, releaseId: release.id }, localDirectory };
-      } catch { /* Sin archivos locales: consultar la publicación privada. */ }
-    }
-    if (latestLocal?.manifest.cutoffs.ventas === release.sales_cutoff
-      && latestLocal.manifest.cutoffs.stock === release.stock_cutoff) return latestLocal;
-    let result = await systemsStorage().download(`commercial-annual-v3/${release.version}/manifest.json`);
-    if (result.error || !result.data) result = await systemsStorage().download(`commercial-annual-v2/${release.version}/manifest.json`);
-    if (result.error || !result.data) result = await systemsStorage().download(`commercial-annual/${release.version}/manifest.json`);
-    if (result.error || !result.data) {
-      const listing = await systemsStorage().list("commercial-annual-v3", { limit: 100, sortBy: { column: "name", order: "desc" } });
-      if (!listing.error) {
-        for (const entry of listing.data || []) {
-          if (entry.name === release.version) continue;
-          const older = await systemsStorage().download(`commercial-annual-v3/${entry.name}/manifest.json`);
-          if (older.error || !older.data) continue;
-          try {
-            const candidate = JSON.parse(await older.data.text());
-            if (candidate.version === entry.name && [2, 3].includes(candidate.schemaVersion)
-              && candidate.cutoffs?.ventas <= release.sales_cutoff
-              && candidate.cutoffs?.stock <= release.stock_cutoff
-              && Array.isArray(candidate.files) && Array.isArray(candidate.summaries)) {
-              return { release: { ...release, version: candidate.version }, manifest: candidate, localDirectory: null };
-            }
-          } catch { /* Ignorar catálogos incompletos y probar el siguiente. */ }
-        }
-      }
-      return latestLocal || { release, manifest: null, localDirectory: null };
-    }
-    let manifest;
-    try { manifest = JSON.parse(await result.data.text()); }
-    catch { throw httpError("El catálogo anual no se pudo leer.", 503); }
-    if (manifest.releaseId !== release.id || manifest.version !== release.version
-      || !manifest.cutoffs?.ventas || !manifest.cutoffs?.stock
-      || manifest.cutoffs.ventas > release.sales_cutoff || manifest.cutoffs.stock > release.stock_cutoff
-      || !Array.isArray(manifest.files) || !Array.isArray(manifest.summaries)) {
-      throw httpError("Los reportes anuales no corresponden al corte publicado.", 503);
-    }
-    return { release, manifest, localDirectory: null };
-  }
-
-  function annualKindAllowed(role, kind) {
-    if (!ANNUAL_DETAIL_COLUMNS[kind]) throw httpError("Tipo de reporte no válido.", 400);
-    if (role === "coach" && kind !== "ventas") throw httpError("Este reporte no corresponde a tu rol.", 403);
-  }
-
-  function annualFilters(query, manifest) {
-    let filters;
-    try { filters = parseAnnualFilters(query); }
-    catch (error) { throw httpError(error.message, 400); }
-    if (!manifest.years.includes(filters.year)) throw httpError("El año seleccionado aún no tiene reportes publicados.", 404);
-    return filters;
-  }
-
-  function annualStores(access, manifest, filters) {
-    const selected = allowedAnnualStores(access, manifest, filters);
-    if (!selected) throw httpError("La tienda no corresponde a tu alcance.", 403);
-    return selected;
-  }
-
-  async function annualReportCatalog(sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const { release, manifest } = await annualReportManifest();
-    if (!manifest) return { ready: false, release: { salesCutoff: release.sales_cutoff, stockCutoff: release.stock_cutoff } };
-    const allowedStores = new Set(access.storeIds);
-    const files = manifest.files.filter(item => allowedStores.has(item.storeId)
-      && (access.role !== "coach" || item.kind === "ventas"));
-    const years = [...new Set(files.map(item => item.year))].sort((a, b) => b - a);
-    const initialDimensions = annualDimensionTuples(manifest, years[0], access.storeIds);
-    return { ready: true, monthly: [2, 3].includes(manifest.schemaVersion), years, cutoffs: manifest.cutoffs,
-      fileRows: files.map(({ year, kind, storeId, month, rows }) => ({ year, kind, storeId, month, rows })),
-      reports: ANNUAL_REPORT_KINDS.filter(item => (access.role !== "coach" || item.id === "ventas")
-        && files.some(file => file.kind === item.id && file.rows > 0))
-        .map(item => ({ ...item, years: [...new Set(files.filter(file => file.kind === item.id).map(file => file.year))] })),
-      stores: access.storeIds.filter(storeId => manifest.stores?.[storeId]).map(storeId => ({
-        id: storeId, ...manifest.stores[storeId],
-      })), initialDimensions };
-  }
-
-  function annualDimensionTuples(manifest, year, storeIds) {
-    const tuples = new Set();
-    for (const storeId of storeIds) {
-      for (const tuple of manifest.dimensions?.[`${year}/${storeId}`] || []) tuples.add(JSON.stringify(tuple));
-    }
-    return [...tuples].map(tuple => JSON.parse(tuple));
-  }
-
-  async function annualReportDimensions(event, sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const { manifest } = await annualReportManifest();
-    if (!manifest) throw httpError("Los reportes anuales aún no están publicados.", 404);
-    const filters = annualFilters(event.queryStringParameters, manifest);
-    const selected = annualStores(access, manifest, filters);
-    return { year: filters.year, dimensions: annualDimensionTuples(manifest, filters.year, selected) };
-  }
-
-  async function annualDetailLinks(event, sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const { release, manifest, localDirectory } = await annualReportManifest();
-    if (!manifest) throw httpError("Los reportes anuales aún no están publicados.", 404);
-    const kind = event.queryStringParameters?.kind;
-    annualKindAllowed(access.role, kind);
-    const filters = annualFilters(event.queryStringParameters, manifest);
-    if (!filters.month) throw httpError("Por ahora las descargas se realizan por mes. Selecciona un mes.", 400);
-    if (![2, 3].includes(manifest.schemaVersion)) throw httpError("Los archivos mensuales aún no están preparados para este corte.", 503);
-    const selected = annualStores(access, manifest, filters);
-    if (!selected.length) throw httpError("No hay tiendas en el alcance seleccionado.", 404);
-    const monthly = [2, 3].includes(manifest.schemaVersion);
-    const matching = manifest.files.filter(item => item.kind === kind && item.year === filters.year
-      && selected.includes(item.storeId) && (!monthly || item.month === filters.month)
-      && item.path === (monthly ? `${filters.year}/${kind}/${item.storeId}/${String(item.month).padStart(2, "0")}.jsonl.gz`
-        : `${filters.year}/${kind}/${item.storeId}.jsonl.gz`));
-    if (!matching.length) throw httpError("No hay registros de esa fuente para el año y tiendas seleccionados.", 404);
-    const files = matching.map(item => {
-      const path = monthly ? annualMonthlyReportPath(release.version, item.year, item.kind, item.storeId, item.month, manifest.schemaVersion)
-        : annualReportPath(release.version, item.year, item.kind, item.storeId);
-      return { path, storeId: item.storeId, rows: item.rows,
-        url: localDirectory
-          ? `/api/commercial/annual-reports/local-file?year=${item.year}&kind=${kind}&storeId=${item.storeId}${monthly ? `&month=${item.month}` : ''}`
-          : null };
-    });
-    if (!localDirectory) {
-      for (let start = 0; start < files.length; start += 100) {
-        const batch = files.slice(start, start + 100);
-        const signed = await systemsStorage().createSignedUrls(batch.map(item => item.path), 1200);
-        if (signed.error || signed.data?.length !== batch.length || signed.data.some(item => !item.signedUrl)) {
-          throw httpError("No se pudo preparar el detalle anual.", 503);
-        }
-        batch.forEach((item, index) => { item.url = signed.data[index].signedUrl; });
-      }
-    }
-    files.forEach(item => { delete item.path; });
-    return { year: filters.year, kind, columns: ANNUAL_DETAIL_COLUMNS[kind], files };
-  }
-
-  async function annualLocalDetailFile(event, sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const { manifest, localDirectory } = await annualReportManifest();
-    if (!localDirectory || !manifest) throw httpError("Archivo local no disponible.", 404);
-    const kind = event.queryStringParameters?.kind;
-    annualKindAllowed(access.role, kind);
-    const filters = annualFilters(event.queryStringParameters, manifest);
-    const storeId = String(event.queryStringParameters?.storeId || "");
-    if (!annualStores(access, manifest, { ...filters, storeId }).includes(storeId)) throw httpError("Tienda fuera de alcance.", 403);
-    const monthly = [2, 3].includes(manifest.schemaVersion);
-    if (!filters.month) throw httpError("Selecciona el mes del archivo.", 400);
-    if (!monthly) throw httpError("Los archivos mensuales aún no están preparados para este corte.", 503);
-    const item = manifest.files.find(file => file.kind === kind && file.year === filters.year && file.storeId === storeId
-      && (!monthly || file.month === filters.month));
-    if (!item || item.path !== (monthly ? `${filters.year}/${kind}/${storeId}/${String(filters.month).padStart(2, "0")}.jsonl.gz`
-      : `${filters.year}/${kind}/${storeId}.jsonl.gz`)) throw httpError("Archivo no disponible.", 404);
-    const data = await readFile(join(localDirectory, item.path));
-    return { statusCode: 200, isBase64Encoded: true,
-      headers: { "Content-Type": "application/gzip", "Cache-Control": "no-store" }, body: data.toString("base64") };
-  }
-
-  async function annualSummaryExcel(event, sessionUser) {
-    const access = await currentCommercialAccess(sessionUser);
-    const { release, manifest, localDirectory } = await annualReportManifest();
-    if (!manifest) throw httpError("El resumen anual aún no está publicado.", 404);
-    const filters = annualFilters(event.queryStringParameters, manifest);
-    if (!filters.month) throw httpError("Por ahora las descargas se realizan por mes. Selecciona un mes.", 400);
-    if (![2, 3].includes(manifest.schemaVersion)) throw httpError("Los archivos mensuales aún no están preparados para este corte.", 503);
-    if (access.role === "coach") throw httpError("El resumen integral no corresponde al rol Coach.", 403);
-    const selected = annualStores(access, manifest, filters);
-    if (!selected.length) throw httpError("No hay tiendas en el alcance seleccionado.", 404);
-    const matches = manifest.summaries.filter(item => item.year === filters.year && selected.includes(item.storeId)
-      && item.path === `${filters.year}/summary/${item.storeId}.json.gz`);
-    if (!matches.length) throw httpError("No hay información para ese año.", 404);
-    const storeRows = await Promise.all(matches.map(async item => {
-      const path = [2, 3].includes(manifest.schemaVersion) ? annualMonthlySummaryPath(release.version, item.year, item.storeId, manifest.schemaVersion)
-        : annualSummaryPath(release.version, item.year, item.storeId);
-      const blob = localDirectory ? await readFile(join(localDirectory, item.path))
-        : await systemsStorage().download(path).then(result => {
-          if (result.error || !result.data) throw httpError("No se pudo leer el resumen anual.", 503);
-          return result.data.arrayBuffer().then(buffer => Buffer.from(buffer));
-        });
-      const rows = gunzipSync(blob).toString("utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-      return { storeId: item.storeId, rows };
-    }));
-    const result = summarizeAnnualReports(storeRows, filters, manifest.stores, manifest.cutoffs);
-    const workbook = await buildAnnualSummaryWorkbook(result, filters, manifest.stores);
-    return excelResponse(workbook, `resumen-comercial-${filters.year}.xlsx`);
   }
 
   async function commercialAssistantChat(event, sessionUser) {
@@ -643,5 +391,5 @@ export function createIntakeDomain({
     return { text: payload.text || "" };
   }
 
-  return { systemUploadStart, systemUploadComplete, systemUploadCancel, systemUploadsList, commercialBatchStart, commercialBatchComplete, commercialBatchCancel, commercialBatchesList, normalizedReportCatalog, normalizedReportLink, annualReportCatalog, annualReportDimensions, annualDetailLinks, annualLocalDetailFile, annualSummaryExcel, commercialAssistantChat, commercialAssistantTranscribe };
+  return { systemUploadStart, systemUploadComplete, systemUploadCancel, systemUploadsList, commercialBatchStart, commercialBatchComplete, commercialBatchCancel, commercialBatchesList, commercialAssistantChat, commercialAssistantTranscribe };
 }

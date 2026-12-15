@@ -19,7 +19,7 @@ import jwt from "jsonwebtoken";
 import { mailConfigured } from "../lib/attendance-mail.js";
 import { validateSchedule, zonalReportStores, sendScheduledReport } from "../lib/attendance-reports.js";
 import { parse as parseCookie, serialize as serializeCookie } from "cookie";
-import { allowedAnnualStores, commercialAccess, validCommercialPartPath } from "../lib/commercial-access.js";
+import { commercialAccess, validCommercialPartPath } from "../lib/commercial-access.js";
 import { commercialAssistantMessages } from "../lib/commercial-assistant.js";
 import { createProductCodeLookup } from "../lib/commercial-product-codes.js";
 import { commercialStockInsights } from "../lib/commercial-stock-insights.js";
@@ -51,11 +51,7 @@ import { resolveAdministratorContext, storeSupportCatalog, saveStoreSupport } fr
 import { OPERATIONAL_ROLES } from "../../shared/roleCatalog.js";
 import { SYSTEM_UPLOAD_CHUNK_SIZE, SYSTEM_SOURCES, validateSystemUpload, systemPartPath, systemManifestPath } from "../../shared/systemUpload.js";
 import { COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES, commercialBatchCutoffPath, commercialBatchPath, commercialBatchSources, validateBatchChecksum, validateBatchId, validateCommercialBatchFile, validateCutoff } from "../../shared/commercialBatch.js";
-import { NORMALIZED_REPORTS, normalizedReportPath } from "../../shared/normalizedReports.js";
-import { ANNUAL_REPORT_KINDS, ANNUAL_DETAIL_COLUMNS, annualReportPath, annualSummaryPath, annualMonthlyReportPath, annualMonthlySummaryPath, parseAnnualFilters, csvLine } from "../../shared/annualReports.js";
-import { summarizeAnnualReports, buildAnnualSummaryWorkbook } from "../lib/annual-report-workbook.js";
-import { readFile, readdir } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { csvLine } from "../../shared/annualReports.js";
 import { gunzipSync } from "node:zlib";
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, {
@@ -363,18 +359,12 @@ const { excelSheetName, styleHeader, excelResponse, exportStoreUsersExcel, expor
   httpError, isISODate, progresoLabels, readAllResult, supabase,
 });
 
-const { systemUploadStart, systemUploadComplete, systemUploadCancel, systemUploadsList, commercialBatchStart, commercialBatchComplete, commercialBatchCancel, commercialBatchesList, normalizedReportCatalog, normalizedReportLink, annualReportCatalog, annualReportDimensions, annualDetailLinks, annualLocalDetailFile, annualSummaryExcel, commercialAssistantChat, commercialAssistantTranscribe } = createIntakeDomain({
-  allowedAnnualStores, ANNUAL_DETAIL_COLUMNS, ANNUAL_REPORT_KINDS,
-  annualMonthlyReportPath, annualMonthlySummaryPath, annualReportPath,
-  annualSummaryPath, bodyOf, buildAnnualSummaryWorkbook,
-  COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
-  commercialAssistantMessages, commercialBatchCutoffPath, commercialBatchPath, commercialBatchSources, validateBatchChecksum, validateCommercialBatchFile,
-  currentCommercialAccess, dbError, excelResponse, gunzipSync, httpError,
-  join, jwt, jwtSecret, NORMALIZED_REPORTS, normalizedReportPath,
-  parseAnnualFilters, publishedCommercialRelease, randomUUID, readFile, readdir,
-  resolve, summarizeAnnualReports, supabase, SYSTEM_SOURCES,
-  SYSTEM_UPLOAD_CHUNK_SIZE, systemManifestPath, systemPartPath,
-  validateBatchId, validateCutoff, validateSystemUpload,
+const { systemUploadStart, systemUploadComplete, systemUploadCancel, systemUploadsList, commercialBatchStart, commercialBatchComplete, commercialBatchCancel, commercialBatchesList, commercialAssistantChat, commercialAssistantTranscribe } = createIntakeDomain({
+  bodyOf, COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
+  commercialAssistantMessages, commercialBatchCutoffPath, commercialBatchPath, commercialBatchSources,
+  currentCommercialAccess, dbError, httpError, jwt, jwtSecret, randomUUID,
+  supabase, SYSTEM_SOURCES, SYSTEM_UPLOAD_CHUNK_SIZE, systemManifestPath, systemPartPath,
+  validateBatchChecksum, validateBatchId, validateCommercialBatchFile, validateCutoff, validateSystemUpload,
 });
 
 // ---------- Autenticación ----------
@@ -767,6 +757,9 @@ export async function handler(event) {
       const result = await securityAdminReport(event);
       return result.statusCode ? result : json(200, result);
     }
+    if (/^\/commercial\/(?:annual-reports|normalized-reports)(?:\/|$)/.test(path)) {
+      return json(410, { error: "Los reportes de Excel importados fueron retirados. Usa los reportes originales de RMS." });
+    }
     if (path === "/commercial/manifest" && method === "GET") {
       return json(200, await commercialManifest(user));
     }
@@ -774,18 +767,6 @@ export async function handler(event) {
       const access = await currentCommercialAccess(user);
       const release = await publishedCommercialRelease();
       return json(200, await commercialStockInsights(supabase, access, release, bodyOf(event)));
-    }
-    if (path === "/commercial/normalized-reports" && method === "GET") {
-      return json(200, await normalizedReportCatalog(user));
-    }
-    if (path === "/commercial/normalized-reports/download" && method === "GET") {
-      return json(200, await normalizedReportLink(event, user));
-    }
-    if (path === "/commercial/annual-reports" && method === "GET") {
-      return json(200, await annualReportCatalog(user));
-    }
-    if (path === "/commercial/annual-reports/dimensions" && method === "GET") {
-      return json(200, await annualReportDimensions(event, user));
     }
     if (path === "/commercial/operational-summary" && method === "GET") {
       return json(200, await commercialOperationalSummary(user));
@@ -801,15 +782,6 @@ export async function handler(event) {
     }
     if (path === "/commercial/company-ranking" && method === "GET") {
       return json(200, await commercialCompanyRanking(user));
-    }
-    if (path === "/commercial/annual-reports/links" && method === "GET") {
-      return json(200, await annualDetailLinks(event, user));
-    }
-    if (path === "/commercial/annual-reports/local-file" && method === "GET") {
-      return annualLocalDetailFile(event, user);
-    }
-    if (path === "/commercial/annual-reports/summary.xlsx" && method === "GET") {
-      return annualSummaryExcel(event, user);
     }
     const commercialFileMatch = path.match(/^\/commercial\/files\/(dashboard(?:-[a-z0-9-]+)?\.json)$/);
     if (commercialFileMatch && method === "GET") {

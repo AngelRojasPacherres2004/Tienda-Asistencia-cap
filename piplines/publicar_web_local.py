@@ -95,8 +95,6 @@ def valid_parquet(path: Path, label: str) -> None:
 def verify_local_baseline() -> None:
     for source, fact in REQUIRED_C1.items():
         valid_parquet(CAPA1_DIR / fact, f"Capa 1 de {source}")
-    for fact in REQUIRED_C2:
-        valid_parquet(CAPA2_DIR / fact, f"Capa 2 {fact}")
 
 
 def get_latest_cutoff(url: str, key: str) -> str | None:
@@ -204,6 +202,12 @@ def local_state() -> dict[str, object]:
 def synchronize_baseline(url: str, key: str) -> str | None:
     remote = load_json_object(url, key, f"{BASE_PREFIX}/current.json")
     if remote is None:
+        if any(not (CAPA1_DIR / fact).is_file() for fact in REQUIRED_C1.values()):
+            raise PublishLocalError(
+                "Todavía no existe el respaldo remoto del histórico Capa 1 y esta PC no tiene una copia local. "
+                "Primero publica desde la PC que conserva el histórico o utiliza el paquete portable completo. "
+                "Los datos del dashboard publicados no sustituyen ese respaldo."
+            )
         verify_local_baseline()
         return None
     state = local_state()
@@ -284,8 +288,7 @@ def integrate(periodo: str, cutoff: str, manifest: dict[str, object]) -> None:
     staging: list[tuple[Path, Path]] = []
     files = manifest["archivos"]
     for source, (out_name, fact_name) in SOURCE_FILES.items():
-        # Stock es una fotografía de cierre. En un corte diario se conserva la
-        # última foto mensual existente y solo se integran las tres fuentes RMS.
+        # Stock se integra por separado cuando el lote incluye una foto al corte.
         if source == "stock":
             continue
         incoming = SALIDA / periodo / out_name
@@ -335,6 +338,8 @@ def publish(periodo: str, cutoff: str) -> None:
         # falla, el dashboard vigente y el puntero remoto no se modifican.
         remote_base = upload_baseline(url, key, cutoff, owner)
         command = [sys.executable, str(PROJECT_ROOT / "piplines" / "publicar_corte_completo.py"), "--app-root", str(PROJECT_ROOT)]
+        if not manifest.get('stockIncluido'):
+            command.append('--conservar-stock-publicado')
         if subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode:
             raise PublishLocalError("La publicación web falló; el dashboard anterior sigue activo.")
         activate_baseline(url, key, remote_base)

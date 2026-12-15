@@ -22,8 +22,6 @@ const cases = [
   ["gerente_comercial", "/commercial/manifest"],
   ["gerente_comercial", "/commercial/traffic-summary"],
   ["gerente_comercial", "/commercial-goals?year=2026"],
-  ["gerente_comercial", "/commercial/annual-reports"],
-  ["gerente_comercial", "/commercial/normalized-reports"],
   ["administrador_seguridad", "/seguridad-central?tipo=personal&page=1"],
 ];
 for (const [role, path] of cases) {

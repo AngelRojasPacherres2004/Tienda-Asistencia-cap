@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Publica el modelo validado y los reportes del mismo corte en bd-app."""
+"""Publica el modelo validado y los graficos del mismo corte en bd-app."""
 
 import argparse
 import json
@@ -22,21 +22,6 @@ MODEL_FACTS = (
     "FactVentas.parquet", "FactIngresos.parquet", "FactTransferencias.parquet",
     "FactStock.parquet",
 )
-REPORT_CORE_SOURCES = ("ventas", "ingresos", "transferencias", "stock")
-
-
-def annual_report_sources() -> tuple[str, ...]:
-    """Fuentes que debe incluir el reporte anual generado localmente.
-
-    La operación RMS solo mantiene cuatro Parquet locales. Tráfico se consulta
-    desde Supabase y solo aparece en el reporte privado si existe el Parquet
-    heredado, nunca como requisito para publicar un corte comercial.
-    """
-
-    traffic = PROJECT_ROOT / "capa2" / "FactTraficoClientes.parquet"
-    return REPORT_CORE_SOURCES + (("trafico",) if traffic.is_file() else ())
-
-
 def app_environment(app_root: Path) -> dict[str, str]:
     env_path = app_root / ".env"
     if not env_path.is_file():
@@ -77,28 +62,6 @@ def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> 
         raise RuntimeError(f"Falló {Path(command[1]).name} (código {result.returncode}).")
 
 
-def manifest_fresh(path: Path, cutoff: str, stock: str, *, monthly: bool = False) -> bool:
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        coverage = json.loads(COBERTURA.read_text(encoding='utf-8'))
-        expected = {"ventas": cutoff, "ingresos": cutoff,
-                    "transferencias": cutoff, "stock": stock}
-        report_sources = annual_report_sources()
-        traffic_cutoff = coverage.get("trafficCutoff")
-        if "trafico" in report_sources and traffic_cutoff:
-            expected["trafico"] = str(traffic_cutoff)
-        newest_source = max((PROJECT_ROOT / "capa2" / name).stat().st_mtime for name in MODEL_FACTS)
-        return (manifest.get("cutoffs") == expected
-                and tuple(manifest.get("sourceKinds", ())) == report_sources
-                and (not monthly or manifest.get("schemaVersion") == 3)
-                and (monthly or all(
-                    {"codigo_nissei", "lote"}.issubset(manifest.get("detailColumns", {}).get(kind, []))
-                    for kind in ("ventas", "stock", "ingresos", "transferencias")))
-                and path.stat().st_mtime >= newest_source)
-    except (OSError, ValueError, KeyError):
-        return False
-
-
 def same_instant(first: str | None, second: str | None) -> bool:
     if not first or not second:
         return False
@@ -118,15 +81,27 @@ def validate_cutoff_progression(previous: dict, sales: str, stock: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-root", type=Path, default=PROJECT_ROOT)
+    parser.add_argument('--conservar-stock-publicado', action='store_true',
+                        help='Sin Excel de Stock nuevo: reutiliza instantanea y graficos ya publicados.')
     args = parser.parse_args()
     app_root = args.app_root.resolve()
     values = app_environment(app_root)
+    previous = published_release(values['SUPABASE_SECRET_KEY'])
+    preserved_stock = None
+    if args.conservar_stock_publicado and previous:
+        from conservar_stock_publicado import prepare
+        print('[STOCK] Sin Stock nuevo: conservando la instantanea y los graficos publicados...', flush=True)
+        preserved_stock = prepare(values['SUPABASE_URL'], values['SUPABASE_SECRET_KEY'], previous,
+                                  PROJECT_ROOT / '.etl_work')
     if not COBERTURA.is_file():
         raise RuntimeError("Falta Capa 2; ejecuta primero 2_ACTUALIZAR_DATOS.bat.")
     newest_model = max((PROJECT_ROOT / "capa2" / name).stat().st_mtime for name in MODEL_FACTS)
     if not DATOS_WEB.is_file() or DATOS_WEB.stat().st_mtime < max(newest_model, COBERTURA.stat().st_mtime):
         run([sys.executable, str(PROJECT_ROOT / "piplines" / "generar_datos_web.py")],
             cwd=PROJECT_ROOT)
+    if preserved_stock:
+        from conservar_stock_publicado import apply_dashboard
+        apply_dashboard(preserved_stock, DATOS_WEB.parent)
     cutoff = json.loads(COBERTURA.read_text(encoding="utf-8"))["selectedCutoff"]
     validar(date.fromisoformat(cutoff))
     metadata = json.loads(DATOS_WEB.read_text(encoding="utf-8"))["metadata"]
@@ -134,11 +109,11 @@ def main() -> int:
 
     node = shutil.which("node")
     if not node:
-        raise RuntimeError("Node.js no está instalado; hace falta para los reportes privados.")
+        raise RuntimeError("Node.js no está instalado; hace falta para importar el stock.")
     if not (app_root / "node_modules" / "@supabase" / "supabase-js").exists():
         npm = shutil.which("npm.cmd") or shutil.which("npm")
         if not npm:
-            raise RuntimeError("Falta npm para preparar los reportes de Asiste.")
+            raise RuntimeError("Falta npm para preparar el importador de stock.")
         run([npm, "ci"], cwd=app_root)
 
     environment = os.environ.copy()
@@ -149,9 +124,11 @@ def main() -> int:
         "DASHBOARD_RELEASES_TO_KEEP": "2",
         "PYTHONUNBUFFERED": "1",
     })
-    previous = published_release(values["SUPABASE_SECRET_KEY"])
     validate_cutoff_progression(previous, cutoff, stock)
-    run([node, str(app_root / 'scripts' / 'import-dashboard-stock-rest.mjs'), '--apply'], cwd=app_root, env=environment)
+    if preserved_stock:
+        print(f'[STOCK] Se conserva {stock}; no se vuelve a importar ni se reemplaza su contenido.', flush=True)
+    else:
+        run([node, str(app_root / 'scripts' / 'import-dashboard-stock-rest.mjs'), '--apply'], cwd=app_root, env=environment)
     if (same_instant(previous.get("generated_at"), metadata["generatedAt"])
         and previous.get("sales_cutoff") == cutoff
         and previous.get("stock_cutoff") == stock):
@@ -165,21 +142,6 @@ def main() -> int:
         raise RuntimeError("La publicación no quedó con los cortes esperados.")
     print(f"Dashboard activo: {release['version']}")
 
-    annual = PROJECT_ROOT / ".etl_work" / f"annual-reports-{cutoff}-v3"
-    monthly = PROJECT_ROOT / ".etl_work" / f"annual-reports-monthly-{cutoff}-v3"
-    years = ",".join(str(year) for year in range(2024, date.fromisoformat(cutoff).year + 1))
-    if not manifest_fresh(annual / "manifest.json", cutoff, stock):
-        run([sys.executable, str(app_root / "scripts" / "generate-annual-reports.py"),
-             "--source-root", str(PROJECT_ROOT), "--output", str(annual),
-             "--years", years, "--sales-cutoff", cutoff, "--stock-cutoff", stock],
-            cwd=app_root, env=environment)
-    if not manifest_fresh(monthly / "manifest.json", cutoff, stock, monthly=True):
-        run([sys.executable, str(app_root / "scripts" / "partition-annual-reports.py"),
-             "--source", str(annual), "--output", str(monthly), "--schema-version", "3"],
-            cwd=app_root, env=environment)
-    run([node, str(app_root / "scripts" / "publish-annual-reports.mjs"),
-         f"--directory={monthly}", "--apply"], cwd=app_root, env=environment)
-    print(f"Corte {cutoff} y reportes {years} publicados en bd-app.")
     return 0
 
 

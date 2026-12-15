@@ -27,6 +27,12 @@ SALIDA_COMPILADA = PROJECT_ROOT / "dist" / "comercial" / "assets" / "data" / "da
 REPORTE_COBERTURA = CAPA2_DIR / "Reporte_Cobertura.json"
 
 
+def ultimo_stock_por_mes(source: str) -> str:
+    """Una foto global por mes; nunca suma saldos de distintos dias."""
+    return f"""(SELECT * FROM {source}
+        QUALIFY fecha_corte = MAX(fecha_corte) OVER (PARTITION BY periodo_corte_id))"""
+
+
 def cargar_entorno_local() -> None:
     """Carga únicamente las credenciales ya configuradas para la ejecución.
 
@@ -1002,7 +1008,7 @@ def generar() -> dict:
                     ELSE 11
                 END AS "bandOrder",
                 cantidad
-            FROM {stock_historico}
+            FROM {ultimo_stock_por_mes(stock_historico)}
             WHERE estado_grupo = 'BUENO' AND cantidad > 0 AND precio_sugerido > 0
         )
         SELECT "periodId", "cutoff", "storeId", category, line, subline, brand,

@@ -3,8 +3,33 @@ from __future__ import annotations
 """Nombres únicos de los artefactos finales del modelo."""
 
 from pathlib import Path
+import shutil
+from datetime import datetime
+from uuid import uuid4
 
-from project_paths import CAPA2_DIR, POWERBI_DIR, preparar_directorios
+from project_paths import CAPA2_DIR, POWERBI_DIR, WORK_DIR, preparar_directorios
+
+# Fuentes administrativas del modelo anterior; ahora se consultan en Supabase.
+FUENTES_RETIRADAS_CAPA2 = {
+    'FactGuiasTransito.parquet',
+    'FactMerma.parquet',
+    'FactMetasTienda.parquet',
+    'FactPersonalTienda.parquet',
+    'FactTraficoClientes.parquet',
+}
+
+
+def archivar_fuentes_retiradas() -> Path | None:
+    """Aparta únicamente las cinco fuentes retiradas y conserva sus archivos."""
+    files = [CAPA2_DIR / name for name in sorted(FUENTES_RETIRADAS_CAPA2) if (CAPA2_DIR / name).is_file()]
+    if not files:
+        return None
+    destination = WORK_DIR / 'fuentes_retiradas' / f'{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:8]}'
+    destination.mkdir(parents=True, exist_ok=False)
+    for source in files:
+        shutil.move(str(source), str(destination / source.name))
+    print(f'[COMPATIBILIDAD] {len(files)} fuentes antiguas conservadas en {destination}', flush=True)
+    return destination
 
 ARCHIVOS_CAPA2 = {
     "DimFecha": "DimFecha.parquet",

@@ -215,6 +215,12 @@ def validar_corte_parquet(path: Path, source: str, cutoff: date) -> dict[str, ob
             f"(rango detectado {minimum} a {maximum}). Exporta RMS solo desde {first_day.isoformat()} "
             f"hasta {cutoff.isoformat()} y vuelve a procesar."
         )
+    if source == 'ventas' and maximum != cutoff:
+        raise ValueError(
+            f"{path.name} no coincide con el corte {cutoff.isoformat()}: "
+            f"rango detectado {minimum} a {maximum}. "
+            f"Ventas termina antes del corte. Exporta RMS desde {first_day.isoformat()} hasta {cutoff.isoformat()}."
+        )
     return {"rows": total, "validDates": valid, "minDate": minimum.isoformat(), "maxDate": maximum.isoformat()}
 
 
@@ -233,7 +239,7 @@ def generar_vista_previa(destination: Path, manifest: dict[str, object]) -> None
             f"<td>{html.escape(str(check.get('maxDate', '—')))}</td>"
             "</tr>"
         )
-    stock_text = "Cierre mensual · Stock incluido" if manifest["stockIncluido"] else "Actualización diaria · Sin Stock"
+    stock_text = "Stock actualizado al corte" if manifest["stockIncluido"] else "Actualización diaria · Sin Stock nuevo"
     page = f"""<!doctype html><html lang=es><meta charset=utf-8><title>Validación local {manifest['periodo']}</title>
     <style>body{{margin:0;background:#eef3fa;font-family:Segoe UI,Arial;color:#13233f}}header{{background:#0f377e;color:white;padding:28px max(5vw,28px)}}main{{max-width:980px;margin:30px auto;padding:0 22px}}.card{{background:white;border:1px solid #cbd8ee;border-radius:12px;padding:22px;margin-bottom:18px}}.kpis{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}}.k{{background:#f6f9ff;border-radius:9px;padding:15px}}small{{color:#64748b;font-weight:700}}strong{{font-size:22px;display:block;margin-top:5px}}table{{border-collapse:collapse;width:100%}}th,td{{text-align:left;padding:12px;border-bottom:1px solid #dbe5f3}}th{{font-size:12px;color:#42526b;text-transform:uppercase}}@media(max-width:650px){{.kpis{{grid-template-columns:1fr}}table{{font-size:12px}}}}</style>
     <header><small>Dashboard General · Validación local</small><h1 style='margin:6px 0'>Período {html.escape(manifest['periodo'])}</h1></header>
@@ -255,7 +261,7 @@ def crear_periodos(cantidad: int = 18, inicio: date | None = None) -> list[str]:
             guide.write_text(
                 "Coloca aquí la fotografía acumulada del mes. Los Excel deben iniciar con:\n"
                 "VENTA*.xlsx\nINGRESO*.xlsx\nTRANSFERENCIA*.xlsx\n"
-                "STOCK*.xlsx solo al cierre mensual.\n",
+                "STOCK*.xlsx: saldo real al corte, permitido cualquier dia; obligatorio al cierre mensual.\n",
                 encoding="utf-8",
             )
         creados.append(period)
@@ -296,8 +302,6 @@ def procesar(periodo: str, fecha_corte: str) -> Path:
     sources = descubrir_archivos(source)
     stock = sources.get("stock")
     final_day = monthrange(year, month)[1]
-    if stock is not None and cutoff.day != final_day:
-        raise ValueError(f"STOCK.xlsx solo se admite el {year}-{month:02d}-{final_day:02d}.")
     if cutoff.day == final_day and stock is None:
         raise FileNotFoundError(
             f"Para cerrar {periodo} debes colocar STOCK.xlsx en ENTRADA\\{periodo}."
@@ -345,7 +349,7 @@ def procesar(periodo: str, fecha_corte: str) -> Path:
             "schema": "operacion-mensual-v1",
             "periodo": periodo,
             "fechaCorte": cutoff.isoformat(),
-            "estado": "CERRADO" if stock is not None else "ABIERTO",
+            "estado": "CERRADO" if cutoff.day == final_day else "ABIERTO",
             "stockIncluido": stock is not None,
             "origen": {key: source.name for key, source in sources.items()},
             "procesadoEn": datetime.now().astimezone().isoformat(timespec="seconds"),

@@ -1,9 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANNUAL_DETAIL_COLUMNS, annualReportPath, annualMonthlyReportPath, annualMonthlySummaryPath, parseAnnualFilters, matchesAnnualRow, csvLine } from "../shared/annualReports.js";
+import { ANNUAL_DETAIL_COLUMNS, validateAnnualDetailColumns, annualReportPath, annualMonthlyReportPath, annualMonthlySummaryPath, parseAnnualFilters, matchesAnnualRow, csvLine } from "../shared/annualReports.js";
 import { summarizeAnnualReports, buildAnnualSummaryWorkbook } from "../netlify/lib/annual-report-workbook.js";
 
 const version = "20261009T163742Z-18015098d4a3";
+
+test('valida las cuatro fuentes RMS sin exigir tráfico y verifica tráfico cuando viene incluido', () => {
+  const core = ['ventas', 'stock', 'ingresos', 'transferencias'];
+  const manifest = { sourceKinds: core, detailColumns: Object.fromEntries(core.map(kind => [kind, ANNUAL_DETAIL_COLUMNS[kind]])), files: [] };
+  assert.doesNotThrow(() => validateAnnualDetailColumns(manifest));
+  assert.throws(() => validateAnnualDetailColumns({ ...manifest, sourceKinds: [...core, 'trafico'] }), /trafico/);
+  assert.doesNotThrow(() => validateAnnualDetailColumns({ ...manifest, sourceKinds: [...core, 'trafico'], detailColumns: ANNUAL_DETAIL_COLUMNS }));
+  assert.throws(() => validateAnnualDetailColumns({ ...manifest, detailColumns: { ...manifest.detailColumns, ventas: ANNUAL_DETAIL_COLUMNS.ventas.filter(column => column !== 'lote') } }), /ventas/);
+});
 
 test("un reporte detallado exige un solo año y rutas sin desbordar alcance", () => {
   assert.deepEqual(parseAnnualFilters({ year: "2026", month: "9", day: "30" }).year, 2026);

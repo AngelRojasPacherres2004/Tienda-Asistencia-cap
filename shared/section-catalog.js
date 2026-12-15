@@ -187,11 +187,6 @@ const catalog = {
       "id": "capacitaciones",
       "label": "Asignar y seguimiento",
       "icon": "BarChart3"
-    },
-    {
-      "id": "reportes",
-      "label": "Reportes de ventas",
-      "icon": "FileSpreadsheet"
     }
   ],
   "jefe_zonal": [

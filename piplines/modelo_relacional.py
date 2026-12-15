@@ -899,7 +899,6 @@ def transformar_stock(fecha_corte: date) -> Path:
             ],
         )
         ruta = sql_literal(entrada.as_posix())
-        fecha_sql = f"DATE {sql_literal(fecha_corte.isoformat())}"
 
         # 1. Fuente materializada. Solo se excluyen filas sin las dos claves
         # comerciales mínimas; la validación de Capa 1 ya impide esos casos.
@@ -999,24 +998,13 @@ def transformar_stock(fecha_corte: date) -> Path:
             """
         )
 
-        # 5. Join de diccionarios. Se conserva cada fila de la fotografía.
+        # 5. Conserva cada fila y la fecha real de cada fotografía, incluso
+        # cuando existen varios cortes de stock dentro del mismo mes.
         con.execute(
             f"""
             CREATE OR REPLACE TEMP TABLE st_stock_base AS
             SELECT
-                o.* EXCLUDE (fecha_corte, es_fecha_corte_inferida),
-                CASE
-                    WHEN EXTRACT(YEAR FROM o.fecha_corte) = {fecha_corte.year}
-                     AND EXTRACT(MONTH FROM o.fecha_corte) = {fecha_corte.month}
-                    THEN {fecha_sql}
-                    ELSE o.fecha_corte
-                END AS fecha_corte,
-                CASE
-                    WHEN EXTRACT(YEAR FROM o.fecha_corte) = {fecha_corte.year}
-                     AND EXTRACT(MONTH FROM o.fecha_corte) = {fecha_corte.month}
-                    THEN FALSE
-                    ELSE o.es_fecha_corte_inferida
-                END AS es_fecha_corte_inferida,
+                o.*,
                 t.tienda_norm, t.tienda_id,
                 p.codigo_norm, p.sku_id, p.producto_id, p.clasificacion_producto_id,
                 p.proveedor_id, p.proveedor_norm,

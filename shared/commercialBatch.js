@@ -2,11 +2,11 @@ export const COMMERCIAL_BATCH_SOURCES = Object.freeze([
   { id: "ventas", label: "Ventas", fileName: "Ventas.parquet" },
   { id: "ingresos", label: "Ingresos", fileName: "Ingresos.parquet" },
   { id: "transferencias", label: "Transferencias", fileName: "Transferencias.parquet" },
-  { id: "stock", label: "Stock", fileName: "Stock.parquet", closingOnly: true },
+  { id: "stock", label: "Stock", fileName: "Stock.parquet", stock: true },
 ]);
 
 export const COMMERCIAL_BATCH_CORE_SOURCES = Object.freeze(
-  COMMERCIAL_BATCH_SOURCES.filter(item => !item.closingOnly),
+  COMMERCIAL_BATCH_SOURCES.filter(item => !item.stock),
 );
 export const COMMERCIAL_BATCH_MAX_BYTES = 300 * 1024 * 1024;
 
@@ -28,8 +28,7 @@ export function validateCommercialBatchFile(source, fileName, cutoff) {
   validateCutoff(cutoff);
   const definition = COMMERCIAL_BATCH_SOURCES.find(item => item.id === source);
   if (!definition) throw new Error("Fuente RMS no válida.");
-  if (typeof fileName !== "string" || fileName !== definition.fileName) throw new Error(`${definition.label} debe llamarse exactamente ${definition.fileName}.`);
-  if (definition.closingOnly && !isMonthEnd(cutoff)) throw new Error("Stock solo se admite para el cierre del último día del mes.");
+  if (typeof fileName !== "string" || !/\.(parquet|xlsx)$/i.test(fileName) || /[/\\]/.test(fileName)) throw new Error(`${definition.label} debe ser un Excel .xlsx o Parquet.`);
   return definition;
 }
 
@@ -66,9 +65,8 @@ export function commercialBatchSources(receipts, cutoff) {
   if (missingCore.length) throw new Error(`Faltan archivos requeridos: ${missingCore.map(item => item.label).join(", ")}.`);
   const closing = isMonthEnd(cutoff);
   const hasStock = sourceIds.includes("stock");
-  if (closing && !hasStock) throw new Error("El cierre mensual requiere Stock.parquet.");
-  if (!closing && hasStock) throw new Error("Stock.parquet solo se permite el último día del mes.");
-  if (sourceIds.length !== (closing ? 4 : 3)) throw new Error("El lote no coincide con la fecha de corte.");
+  if (closing && !hasStock) throw new Error("El cierre mensual requiere el reporte de Stock.");
+  if (sourceIds.length !== (hasStock ? 4 : 3)) throw new Error("El lote no coincide con la fecha de corte.");
   receipts.forEach(item => validateCommercialBatchFile(item.source, item.fileName, cutoff));
   return sourceIds;
 }

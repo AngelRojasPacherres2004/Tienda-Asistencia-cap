@@ -34,7 +34,6 @@ const MiTiendaGestion = lazy(() => import("./pages/MiTiendaGestion"));
 const Personal = lazy(() => import("./pages/Personal"));
 const ZonalModule = lazy(() => import("./pages/ZonalModule"));
 const Reportes = lazy(() => import("./pages/Reportes"));
-const CoachSalesReports = lazy(() => import("./pages/CoachSalesReports"));
 const HistorialMovimientos = lazy(() => import("./pages/HistorialMovimientos"));
 const AjustesZonal = lazy(() => import("./pages/AjustesZonal"));
 const Marketing = lazy(() => import("./pages/Marketing"));
@@ -197,7 +196,7 @@ export default function App() {
     "zonal-asistencia": <ZonalModule section="asistencia" user={user} />,
     "zonal-supervisiones": <ZonalModule section="supervisiones" user={user} />,
     "zonal-incidencias": <ZonalModule section="incidencias" user={user} />,
-    reportes: user.rol === "coach" ? <CoachSalesReports user={user}/> : <Reportes user={user} />,
+    reportes: <Reportes user={user} />,
     historial: <HistorialMovimientos user={user} />,
     "ajustes-zonal": ["jefe_zonal", "gerencia_general", "gerente_comercial"].includes(user.rol) ? <AjustesZonal general={["gerencia_general", "gerente_comercial"].includes(user.rol)} /> : <Profile />,
     "marketing-inicio": <Marketing section="inicio" />,

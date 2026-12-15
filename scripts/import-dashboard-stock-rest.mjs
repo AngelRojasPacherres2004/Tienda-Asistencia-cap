@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
+import { stockSnapshotConflict } from '../shared/stockSnapshotConflict.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const modelRoot = resolve(process.env.DASHBOARD_MODEL_ROOT || root);
@@ -30,7 +31,7 @@ function checked(result) { if (result.error) throw new Error(result.error.messag
 const schema = await c.from('dashboard_stock_skus').select('sku_id', { head: true }).limit(1);
 if (schema.error) throw new Error('Falta aplicar la migración stock_sku_series_catalog en Supabase: ' + schema.error.message);
 const existing = checked(await c.from('dashboard_stock_snapshots').select('source_sha256,row_count,status').eq('stock_cutoff', data.cutoff).maybeSingle()).data;
-if (existing && (existing.source_sha256 !== data.sha || existing.row_count !== data.facts.length)) throw new Error('El corte ya existe con otro contenido; no se reemplaza');
+if (existing && (existing.source_sha256 !== data.sha || existing.row_count !== data.facts.length)) throw new Error(stockSnapshotConflict(data.cutoff, existing, data.facts.length));
 if (!existing) checked(await c.from('dashboard_stock_snapshots').insert({ stock_cutoff: data.cutoff, source_sha256: data.sha, row_count: data.facts.length }));
 const catalogFields = ['stock_cutoff','product_id','product_code','product','category','line','subline','brand','serie'];
 const skuFields = ['stock_cutoff','product_id','sku_id','product_code','serie'];

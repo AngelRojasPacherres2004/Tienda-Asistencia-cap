@@ -240,6 +240,8 @@ test('inventory hierarchy loads a small exact aggregate before product detail', 
 
 test('transfer modal loads only candidate SKUs from the compact file', async () => {
   const subject = new exports.Subject();
+  // These cases exercise route loading after the size matrix has loaded.
+  subject.transferSizeData = signal({ rows: [] });
   subject.cloud = { accessProfile: () => null, remoteEnabled: () => true, availableFiles: () => [] };
   subject.sectionLoads = new SectionLoads();
   subject.stockDetailLoaded = signal(false);
@@ -275,6 +277,8 @@ test('a canceled source lookup never starts a download', async () => {
 
 test('store transfer detail uses authorized server routes instead of a scoped stock file', async () => {
   const subject = new exports.Subject();
+  // These cases exercise route loading after the size matrix has loaded.
+  subject.transferSizeData = signal({ rows: [] });
   subject.sectionLoads = new SectionLoads();
   subject.stockTransfersLoaded = signal(false);
   subject.stockTransferProductsData = signal([]);

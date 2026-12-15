@@ -22,15 +22,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from calendar import monthrange
-from datetime import datetime, timezone
+from collections import deque
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 import duckdb
 
 from operacion_mensual import DATE_COLUMNS
-from project_paths import CAPA1_DIR, CAPA2_DIR, PROJECT_ROOT, WORK_DIR
+from project_paths import CAPA1_DIR, PROJECT_ROOT, WORK_DIR
 
 
 BUCKET = "dashboard-data"
@@ -138,7 +140,7 @@ def read_status(url: str, key: str, batch_id: str) -> dict[str, object] | None:
         payload = json.loads(download_object(url, key, status_path(batch_id)))
         return payload if isinstance(payload, dict) else None
     except StorageError as error:
-        if error.status == 404:
+        if error.status == 404 or (error.status == 400 and 'NoSuchKey' in str(error)):
             return None
         raise
 
@@ -151,7 +153,7 @@ def latest_published_cutoff(url: str, key: str) -> str | None:
     return str(rows[0]["sales_cutoff"]) if rows else None
 
 
-def pending_batches(url: str, key: str, published_cutoff: str | None) -> list[dict[str, object]]:
+def pending_batches(url: str, key: str, published_cutoff: str | None, *, mark_obsolete: bool = True, include_failed: bool = False) -> list[dict[str, object]]:
     batches: list[dict[str, object]] = []
     for item in list_objects(url, key, "commercial-intake"):
         name = str(item.get("name") or "")
@@ -164,11 +166,16 @@ def pending_batches(url: str, key: str, published_cutoff: str | None) -> list[di
         if not isinstance(batch, dict) or not isinstance(batch.get("id"), str) or not isinstance(batch.get("cutoff"), str):
             continue
         state = (read_status(url, key, batch["id"]) or {}).get("state", batch.get("status"))
-        if state not in PENDING_STATES:
+        if state not in PENDING_STATES and not (include_failed and state == 'failed'):
             continue
+        batch['workerState'] = state
         if published_cutoff and batch["cutoff"] <= published_cutoff:
-            write_status(url, key, batch, "obsolete", message=f"El dashboard ya está publicado hasta {published_cutoff}.")
-            continue
+            if include_failed and state == 'failed' and batch['cutoff'] == published_cutoff:
+                batch['resumePublished'] = True
+            else:
+                if mark_obsolete:
+                    write_status(url, key, batch, "obsolete", message=f"El dashboard ya está publicado hasta {published_cutoff}.")
+                continue
         batches.append(batch)
     return sorted(batches, key=lambda row: (str(row["cutoff"]), str(row["receivedAt"])))
 
@@ -217,27 +224,46 @@ def download_files(url: str, key: str, batch: dict[str, object], destination: Pa
         if source not in SOURCE_FILES or source in result:
             raise RuntimeError("El manifiesto contiene fuentes repetidas o desconocidas.")
         name = str(item.get("fileName") or "")
+        extension = Path(name).suffix.lower()
+        if extension not in {'.xlsx', '.parquet'} or '/' in name or '\\' in name:
+            raise RuntimeError(f"El archivo de {source} debe ser Excel .xlsx o Parquet.")
         expected_name = SOURCE_FILES[source][0]
-        if name != expected_name:
-            raise RuntimeError(f"El archivo de {source} debe llamarse {expected_name}.")
+
         parts = item.get("parts")
         size = int(item.get("fileSize") or 0)
         if not isinstance(parts, list) or not parts or size <= 0:
             raise RuntimeError(f"El manifiesto de {source} está incompleto.")
-        output = destination / name
+        output = destination / (Path(expected_name).stem + extension)
         with output.open("wb") as stream:
             for part in parts:
                 stream.write(download_object(url, key, str(part)))
         checksum = item.get("sha256")
         if checksum is not None and (not isinstance(checksum, str) or len(checksum) != 64):
             raise RuntimeError(f"El checksum de {source} no es válido.")
-        verify_parquet(output, size, checksum)
+        if extension == '.xlsx':
+            if source == 'stock' and item.get('stockCutoffConfirmed') is not True:
+                raise RuntimeError('Confirma la fecha real del saldo del stock antes de convertirlo.')
+            if output.stat().st_size != size or not checksum:
+                raise RuntimeError(f'Descarga incompleta o sin checksum: {name}.')
+            digest = hashlib.sha256()
+            with output.open('rb') as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b''):
+                    digest.update(block)
+            if digest.hexdigest() != checksum:
+                raise RuntimeError(f'La integridad de {name} no coincide con la carga.')
+            with zipfile.ZipFile(output) as archive:
+                if 'xl/workbook.xml' not in archive.namelist():
+                    raise RuntimeError(f'{name} no es un libro Excel válido.')
+            from convertir_excel_parquet import convertir
+            output = convertir(output, source, date.fromisoformat(str(batch['cutoff'])), destination / 'convertidos')
+        else:
+            verify_parquet(output, size, checksum)
         result[source] = output
     if set(result) - {"ventas", "ingresos", "transferencias", "stock"} or not expected.issubset(result):
         raise RuntimeError("El lote no contiene exactamente las tres fuentes RMS requeridas.")
     closing = str(batch["cutoff"])[8:] == f"{monthrange(int(str(batch['cutoff'])[:4]), int(str(batch['cutoff'])[5:7]))[1]:02d}"
-    if closing != ("stock" in result):
-        raise RuntimeError("Stock solo se acepta en el cierre mensual.")
+    if closing and "stock" not in result:
+        raise RuntimeError("El cierre mensual requiere stock.")
     return result
 
 
@@ -255,11 +281,15 @@ def date_sql(column: str) -> str:
 
 
 def stage_merge(existing: Path, incoming: Path, source: str, cutoff: str, stage: Path) -> None:
-    first_day = cutoff[:8] + "01"
+    first_day = cutoff if source == "stock" else cutoff[:8] + "01"
     date_column = "fecha_corte" if source == "stock" else DATE_COLUMNS[source]
     expression = date_sql(date_column)
     con = duckdb.connect(database=":memory:")
     try:
+        existing_columns = {r[0] for r in con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(existing)]).fetchall()}
+        incoming_columns = {r[0] for r in con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(incoming)]).fetchall()}
+        if existing_columns != incoming_columns:
+            raise RuntimeError(f"{incoming.name} no tiene el esquema RMS esperado; vuelve a convertir el reporte con el programa del proyecto.")
         metrics = con.execute(
             f"""SELECT count(*), count({expression}), min({expression}), max({expression}),
                        count(*) FILTER (WHERE {expression} < CAST(? AS DATE)),
@@ -269,7 +299,9 @@ def stage_merge(existing: Path, incoming: Path, source: str, cutoff: str, stage:
         total, valid, minimum, maximum, before, after = metrics
         if not valid or minimum is None or maximum is None:
             raise RuntimeError(f"{incoming.name} no contiene fechas RMS válidas.")
-        if before or after or str(maximum) != cutoff:
+        if (valid != total or before or after
+                or (source == "ventas" and str(maximum) != cutoff)
+                or (source == "stock" and (str(minimum) != cutoff or str(maximum) != cutoff))):
             raise RuntimeError(
                 f"{incoming.name} no coincide con {cutoff}: rango {minimum} a {maximum}; "
                 f"fuera del período={before}, posteriores al corte={after}."
@@ -299,20 +331,96 @@ def verify_baseline(files: dict[str, Path]) -> None:
             "Este equipo no contiene el histórico base de Capa 1. "
             "El procesador debe ejecutarse en el equipo central que conserva capa1/capa2: " + ", ".join(missing)
         )
-    if not (CAPA2_DIR / "FactVentas.parquet").is_file():
-        raise RuntimeError("Falta Capa 2 histórica; no se puede publicar sobre una base incompleta.")
     if "stock" not in files:
         # Se conserva la última foto de stock ya validada en Capa 1.
         return
 
 
 def run(command: list[str]) -> None:
-    result = subprocess.run(command, cwd=PROJECT_ROOT, check=False)
-    if result.returncode:
-        raise RuntimeError(f"Falló {Path(command[1]).name} (código {result.returncode}).")
+    logs = WORK_DIR / 'logs_publicacion'
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / f"{datetime.now():%Y%m%d_%H%M%S}_{Path(command[1]).stem}_{uuid4().hex[:6]}.log"
+    tail: deque[str] = deque(maxlen=15)
+    environment = {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
+    with path.open('w', encoding='utf-8') as log:
+        with subprocess.Popen(command, cwd=PROJECT_ROOT, env=environment, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+            for line in process.stdout:
+                log.write(line)
+                log.flush()
+                tail.append(line)
+                print(line, end='', flush=True)
+            code = process.wait()
+    if code:
+        raise RuntimeError(f"Falló {Path(command[1]).name} (código {code}).\n"
+                           + ''.join(tail) + f"\nRegistro completo: {path}")
 
 
 def integrate_and_publish(url: str, key: str, batch: dict[str, object]) -> None:
+    # Comparte el mismo candado e histórico remoto que la publicación por BAT.
+    import publicar_web_local as publisher
+
+    free_gb = shutil.disk_usage(PROJECT_ROOT).free / (1024 ** 3)
+    if free_gb < 3:
+        raise RuntimeError(f"Espacio insuficiente: quedan {free_gb:.2f} GB libres. "
+                           "Se requieren al menos 3 GB para procesar y publicar. Libera espacio y vuelve a intentar.")
+    cutoff = str(batch["cutoff"])
+    owner = publisher.acquire_lock(url, key, cutoff)
+    try:
+        published = latest_published_cutoff(url, key)
+        if published == cutoff and batch.get('resumePublished'):
+            _complete_published_dashboard(url, key, batch)
+            return
+        if published and cutoff <= published:
+            raise RuntimeError(f"El corte {cutoff} ya fue superado por la publicación {published}.")
+        publisher.synchronize_baseline(url, key)
+        _integrate_and_publish_locked(url, key, batch, owner)
+    finally:
+        publisher.delete_object(url, key, publisher.LOCK_PATH)
+
+
+def _complete_published_dashboard(url: str, key: str, batch: dict[str, object]) -> None:
+    """Completa una publicación parcial desde la misma copia que generó el dashboard."""
+    import publicar_web_local as publisher
+    from publicar_corte_completo import same_instant
+
+    cutoff = str(batch['cutoff'])
+    local_path = PROJECT_ROOT / 'dashboard-data' / 'dashboard.json'
+    if not local_path.is_file():
+        raise RuntimeError('Para completar la publicacion usa la misma PC que publicó el dashboard.')
+    metadata = json.loads(local_path.read_text(encoding='utf-8'))['metadata']
+    query = urllib.parse.urlencode({'select': 'sales_cutoff,stock_cutoff,generated_at', 'status': 'eq.published',
+                                   'order': 'published_at.desc', 'limit': '1'})
+    releases = json.loads(request(url, key, 'GET', f'/rest/v1/dashboard_releases?{query}'))
+    release = releases[0] if releases else {}
+    if (release.get('sales_cutoff') != cutoff or metadata.get('salesCutoff') != cutoff
+            or metadata.get('stockCutoff') != release.get('stock_cutoff')
+            or not same_instant(metadata.get('generatedAt'), release.get('generated_at'))):
+        raise RuntimeError('La copia local no coincide con el dashboard publicado. Completa la publicacion desde la PC original.')
+    baseline = None
+    for item in reversed(list_objects(url, key, f'{publisher.BASE_PREFIX}/history')):
+        name = str(item.get('name') or '')
+        if not name.endswith('.json'):
+            continue
+        candidate = json.loads(download_object(url, key, f'{publisher.BASE_PREFIX}/history/{name}'))
+        if candidate.get('cutoff') == cutoff:
+            baseline = candidate
+            break
+    if baseline is None:
+        raise RuntimeError('No se encontró el respaldo de este corte para completar la publicación de forma segura.')
+    print(f'[RECUPERAR] El dashboard ya está publicado al {cutoff}. Se completara el respaldo pendiente.', flush=True)
+    publisher.download_baseline(url, key, baseline)
+    publisher.activate_baseline(url, key, baseline)
+    publisher.STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    publisher.STATE_FILE.write_text(json.dumps({'baseId': baseline['id'], 'cutoff': cutoff,
+                                              'publishedAt': now(), 'publisher': baseline.get('publisher')},
+                                             ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def _integrate_and_publish_locked(url: str, key: str, batch: dict[str, object], owner: dict[str, object]) -> None:
+    import publicar_web_local as publisher
+
     job = WORK_DIR / "commercial_queue" / str(batch["id"])
     download_dir = job / "download"
     stage_dir = job / "stage"
@@ -335,6 +443,7 @@ def integrate_and_publish(url: str, key: str, batch: dict[str, object]) -> None:
             shutil.copy2(target, backup_dir / target.name)
             shutil.move(str(staged), str(target))
         run([sys.executable, str(PROJECT_ROOT / "piplines" / "ejecutar_todo.py"), "--solo-capa2", "--fecha-corte", cutoff, "--omitir-faltantes"])
+        remote_base = publisher.upload_baseline(url, key, cutoff, owner)
         run([sys.executable, str(PROJECT_ROOT / "piplines" / "publicar_corte_completo.py"), "--app-root", str(PROJECT_ROOT)])
     except BaseException:
         for target, _ in targets.values():
@@ -344,11 +453,19 @@ def integrate_and_publish(url: str, key: str, batch: dict[str, object]) -> None:
         raise
     finally:
         shutil.rmtree(job, ignore_errors=True)
+    publisher.activate_baseline(url, key, remote_base)
+    state = {"baseId": remote_base["id"], "cutoff": cutoff, "publishedAt": now(), "publisher": owner}
+    publisher.STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    publisher.STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def process_once(env: dict[str, str], worker_id: str) -> bool:
+def process_once(env: dict[str, str], worker_id: str, *, batch_id: str | None = None, raise_on_error: bool = False) -> bool:
     url, key = env["SUPABASE_URL"], service_key(env)
-    batch_list = pending_batches(url, key, latest_published_cutoff(url, key))
+    batch_list = pending_batches(url, key, latest_published_cutoff(url, key), include_failed=batch_id is not None)
+    if batch_id is not None:
+        batch_list = [batch for batch in batch_list if batch["id"] == batch_id]
+        if not batch_list:
+            raise RuntimeError("El lote seleccionado ya no está pendiente o su corte ya fue publicado. Actualiza la lista.")
     if not batch_list:
         return False
     batch = batch_list[0]
@@ -362,6 +479,8 @@ def process_once(env: dict[str, str], worker_id: str) -> bool:
         message = str(error).replace("\n", " ")[:700]
         write_status(url, key, batch, "failed", failedAt=now(), message=message)
         print(f"[ERROR] lote {batch['id']}: {message}", file=sys.stderr, flush=True)
+        if raise_on_error:
+            raise
     finally:
         try:
             remove_object(url, key, lock_path(str(batch["id"])))
@@ -373,15 +492,28 @@ def process_once(env: dict[str, str], worker_id: str) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--watch", action="store_true", help="Permanece activo y consulta la cola periódicamente.")
+    parser.add_argument("--listar", action="store_true", help="Consulta los lotes pendientes sin procesar ni modificar nada.")
+    parser.add_argument("--lote", help="Procesa únicamente el lote pendiente seleccionado.")
     parser.add_argument("--interval", type=int, default=20, help="Segundos entre consultas en modo --watch (5 a 300).")
     args = parser.parse_args()
+    if args.listar and (args.watch or args.lote):
+        parser.error('--listar no se combina con --watch ni --lote.')
     if not 5 <= args.interval <= 300:
         raise SystemExit("--interval debe estar entre 5 y 300 segundos.")
     env = read_env(PROJECT_ROOT / ".env")
+    if args.listar:
+        url, key = env["SUPABASE_URL"], service_key(env)
+        batches = pending_batches(url, key, latest_published_cutoff(url, key), mark_obsolete=False, include_failed=True)
+        print(json.dumps([{"id": b["id"], "cutoff": b["cutoff"], "receivedAt": b.get("receivedAt"),
+                           "state": b.get('workerState'), "resumePublished": b.get('resumePublished', False),
+                           "sources": [f["source"] for f in b.get("files", [])]} for b in batches], ensure_ascii=False))
+        return 0
     worker_id = f"{os.environ.get('COMPUTERNAME', 'worker')}-{uuid4()}"
     while True:
-        processed = process_once(env, worker_id)
+        processed = process_once(env, worker_id, batch_id=args.lote, raise_on_error=not args.watch)
         if not args.watch:
+            if not processed:
+                print("No hay lotes pendientes disponibles para procesar.", flush=True)
             return 0
         time.sleep(2 if processed else args.interval)
 

@@ -14,6 +14,20 @@ export const ANNUAL_DETAIL_COLUMNS = Object.freeze({
   trafico: ["fecha", "anio", "mes", "dia", "tienda_id", "tienda", "cantidad_personas", "tipo_conteo", "fuente_conteo", "estado_registro"],
 });
 
+export function validateAnnualDetailColumns(manifest) {
+  const kinds = new Set([
+    'ventas', 'stock', 'ingresos', 'transferencias',
+    ...(manifest.sourceKinds || []),
+    ...(manifest.files || []).map(item => item.kind),
+  ]);
+  for (const kind of kinds) {
+    const expected = ANNUAL_DETAIL_COLUMNS[kind];
+    if (!expected || JSON.stringify(manifest.detailColumns?.[kind]) !== JSON.stringify(expected)) {
+      throw new Error(`El detalle de ${kind} no contiene las columnas esperadas. Regenera los reportes del corte.`);
+    }
+  }
+}
+
 export const ANNUAL_REPORT_LABELS = Object.freeze({
   fecha: "Fecha", anio: "Año", mes: "Mes", dia: "Día", tienda_id: "Código de tienda", tienda: "Tienda",
   nro_venta: "N.º de venta", codigo_nissei: "Código Nissei", lote: "Lote", descripcion: "Descripción", rubro: "Rubro",

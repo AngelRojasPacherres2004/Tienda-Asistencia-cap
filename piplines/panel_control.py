@@ -185,9 +185,6 @@ class PanelDashboard(tk.Tk):
             return None
         stock = sources.get("stock")
         last_day = monthrange(cutoff.year, cutoff.month)[1]
-        if stock is not None and cutoff.day != last_day:
-            messagebox.showerror("Stock fuera de cierre", "STOCK.xlsx solo se procesa el último día del mes.")
-            return None
         if cutoff.day == last_day and stock is None:
             messagebox.showerror("Falta STOCK.xlsx", "Para cerrar el mes agrega STOCK.xlsx en esta carpeta.")
             return None

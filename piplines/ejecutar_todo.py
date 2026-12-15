@@ -15,13 +15,13 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from calendar import monthrange
 from datetime import date, datetime
 from time import perf_counter
 
 from maestros import ANIO_FIN_MODELO, ANIO_INICIO_MODELO
 from nombres_modelo import (
     ARCHIVOS_CAPA2,
+    archivar_fuentes_retiradas,
     limpiar_capa2_generada,
     limpiar_modelo_powerbi,
     validar_contenido_capa2,
@@ -116,13 +116,7 @@ def validar_entorno_previo(
         stock = INPUT_DIR / ARCHIVOS_OPERATIVOS_DIARIOS["stock_pipeline.py"]
         if stock.is_file():
             if fecha_corte is None:
-                raise ValueError("Con STOCK.xlsx indica obligatoriamente la fecha de cierre mensual.")
-            ultimo_dia = monthrange(fecha_corte.year, fecha_corte.month)[1]
-            if fecha_corte.day != ultimo_dia:
-                raise ValueError(
-                    "STOCK.xlsx solo se procesa en el último día del mes "
-                    f"({fecha_corte.year}-{fecha_corte.month:02d}-{ultimo_dia:02d})."
-                )
+                raise ValueError("Con STOCK.xlsx indica obligatoriamente la fecha real del saldo.")
         print(
             "Entrada operativa: input\\ (VENTAS.xlsx, INGRESO.xlsx, "
             "TRANSFERENCIAS.xlsx" + (", STOCK.xlsx)" if stock.is_file() else ")"),
@@ -403,6 +397,8 @@ def _entorno_paralelo(
     entorno = os.environ.copy()
     disponibles = os.cpu_count() or 4
     hilos = max(1, min(6, max(1, disponibles - 1) // max(1, paralelismo)))
+    if os.getenv('ETL_DUCKDB_THREADS', '').strip():
+        hilos = min(hilos, max(1, int(os.environ['ETL_DUCKDB_THREADS'])))
     entorno["ETL_DUCKDB_THREADS"] = str(hilos)
     entorno["ETL_PROGRESS"] = "0" if paralelismo > 1 else entorno.get("ETL_PROGRESS", "1")
     entorno["PYTHONUNBUFFERED"] = "1"
@@ -600,6 +596,7 @@ def fase_capa2(
     print("#" * 80)
 
     if solo_operacion_comercial:
+        archivar_fuentes_retiradas()
         # Dimensiones y hechos se reconstruyen desde los cuatro RMS. Los
         # atributos administrativos del dashboard se consultan en Supabase.
         for nombre in ("DimTiendas.parquet", "DimClasificacionProducto.parquet", "DimProducto.parquet"):
@@ -707,7 +704,7 @@ def main() -> int:
     parser.add_argument(
         "--paralelismo",
         type=int,
-        default=2,
+        default=int(os.getenv('ETL_PIPELINE_PARALLELISM', '2')),
         choices=range(1, 5),
         metavar="1-4",
         help=(

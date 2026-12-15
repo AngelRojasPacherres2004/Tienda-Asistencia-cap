@@ -5,7 +5,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Root,
-    [Parameter(Mandatory = $true)][string]$Version
+    [Parameter(Mandatory = $true)][string]$Version,
+    [switch]$SinHistorico,
+    [switch]$ConBaseLocal
 )
 
 $ErrorActionPreference = 'Stop'
@@ -87,6 +89,7 @@ $safeVersion = ($Version -replace '[^0-9A-Za-z._-]', '')
 if ([string]::IsNullOrWhiteSpace($safeVersion)) { throw 'La version del paquete no es valida.' }
 
 $PackageName = "DashboardGeneral_Portable_v$safeVersion"
+if ($SinHistorico) { $PackageName = "DashboardGeneral_Operador_v$safeVersion" }
 $OutputRoot = Assert-PathInsideRoot (Join-Path $ProjectRoot 'paquetes_portables')
 $StageRoot = Assert-PathInsideRoot (Join-Path $OutputRoot $PackageName)
 $ZipPath = Assert-PathInsideRoot (Join-Path $OutputRoot "$PackageName.zip")
@@ -131,12 +134,15 @@ New-Item -ItemType Directory -Force -Path $StageRoot | Out-Null
 
 # Estos son los lanzadores del flujo portable vigente.
 '0_ABRIR_PANEL.bat', '1_INSTALAR_REQUISITOS.bat', '2_ACTUALIZAR_DATOS.bat',
-'3_CREAR_PAQUETE_PORTABLE.bat', '4_EJECUTAR_DASHBOARD_WEB.bat', '5_PUBLICAR_WEB.bat',
+'3_CREAR_PAQUETE_PORTABLE.bat', '4_EJECUTAR_DASHBOARD_WEB.bat', '5_PUBLICAR_WEB.bat', '7_CREAR_PAQUETE_OPERADOR.bat',
+'6_CONVERTIR_EXCEL_PARQUET.bat',
 '.env', '.env.example', '.env.supabase.local.example', 'package.json', 'package-lock.json',
 'index.html', 'vite.config.js', 'netlify.toml', 'README.md', 'LEEME_PORTABLE.md' |
     ForEach-Object { Copy-ProjectFile $_ }
 
-'piplines', 'shared', 'netlify', 'supabase', 'src', 'public', 'scripts', 'dist' |
+$CodeDirectories = @('piplines', 'shared', 'netlify', 'supabase', 'src', 'public', 'scripts')
+if (-not $SinHistorico) { $CodeDirectories += 'dist' }
+$CodeDirectories |
     ForEach-Object { Copy-ProjectDirectory $_ }
 
 # Los Excel RMS se cargan por período; no se requieren Excel antiguos. El
@@ -147,6 +153,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $StageRoot 'Salida') | Out-
 
 # Se prefiere la base activa; el respaldo técnico permite crear el primer ZIP
 # completo sin volver a procesar los Excel históricos.
+if (-not $SinHistorico) {
 $Capa1Source = Join-Path $ProjectRoot 'capa1'
 if (-not (Test-Path -LiteralPath (Join-Path $Capa1Source 'Fact_Ventas.parquet') -PathType Leaf)) {
     $Capa1Source = Join-Path $ProjectRoot '.retirado_legacy\capa1'
@@ -172,6 +179,58 @@ if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot '.env') -PathType Leaf)
 
 Copy-DataDirectory $Capa1Source 'capa1'
 Copy-DataDirectory $Capa2Source 'capa2'
+} else {
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot '.env') -PathType Leaf)) {
+        throw 'Falta .env para preparar el paquete del operador.'
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $StageRoot 'capa1') | Out-Null
+    @'
+CARPETA PARA EL HISTORICO CAPA 1
+El paquete del BAT 7 no incluye datos historicos.
+Al publicar desde el BAT 6, se descarga aqui el respaldo remoto si existe.
+Tambien puedes colocar aqui los cuatro archivos originales del historico:
+Fact_Ventas.parquet
+Fact_Ingresos.parquet
+Fact_Transferencias.parquet
+Fact_Stock.parquet
+Conserva estos nombres. Los reportes nuevos del periodo se seleccionan en el BAT 6;
+no reemplaces el historico con archivos que solo contienen el mes nuevo.
+Si no existe respaldo remoto ni estan los cuatro archivos locales, la publicacion se detiene.
+'@ | Set-Content -LiteralPath (Join-Path $StageRoot 'capa1\LEEME_HISTORICO.txt') -Encoding UTF8
+    if ($ConBaseLocal) {
+        $OperatorBase = Join-Path $ProjectRoot 'capa1'
+        if (-not (Test-Path -LiteralPath (Join-Path $OperatorBase 'Fact_Ventas.parquet') -PathType Leaf)) {
+            $OperatorBase = Join-Path $ProjectRoot '.retirado_legacy\capa1'
+        }
+        foreach ($name in 'Fact_Ventas.parquet', 'Fact_Ingresos.parquet', 'Fact_Transferencias.parquet', 'Fact_Stock.parquet') {
+            if (-not (Test-Path -LiteralPath (Join-Path $OperatorBase $name) -PathType Leaf)) {
+                throw "Falta $name en Capa 1. No se puede preparar una PC nueva sin la base completa."
+            }
+        }
+        Copy-DataDirectory $OperatorBase 'capa1'
+    }
+    @'
+PAQUETE DEL OPERADOR - PUBLICACION DIRECTA
+1. Extrae todo el ZIP en una carpeta de Windows.
+2. Ejecuta 1_INSTALAR_REQUISITOS.bat una vez, con Internet.
+3. Abre 6_CONVERTIR_EXCEL_PARQUET.bat.
+4. Selecciona los Excel uno por uno en sus campos: Ventas, Ingresos y Transferencias.
+   Sus nombres son libres. Deben contener el acumulado del mes hasta el corte.
+   Stock debe ser el saldo real de la fecha de corte; se admite cualquier dia y es obligatorio al cierre mensual.
+   En cortes diarios puedes dejar Stock vacio: se conservan el Stock publicado, sus tarjetas y graficos.
+5. Indica la fecha de corte y pulsa Convertir y publicar.
+6. Espera el mensaje de publicacion completada. No necesitas entrar a la pagina.
+El BAT 7 no incluye historico. Incluye la carpeta capa1 para recibirlo.
+Al publicar se descarga alli el respaldo remoto. Tambien puedes colocar manualmente los cuatro Parquet.
+Lee capa1\LEEME_HISTORICO.txt. Sin respaldo remoto ni base local, la publicacion se detiene.
+Capa 2 se reconstruye en esta PC. Se requieren Internet y espacio para historico y temporales;
+el programa exige al menos 3 GB libres, pero el volumen de datos puede requerir mas.
+El corte debe ser posterior al ya publicado. Si falla, conserva el detalle para reintentar.
+Incluye .env con credenciales privadas. Entrega este paquete solo al operador autorizado.
+No incluye historico, Excel antiguos, Capa 2, Python, Node.js, .venv ni node_modules.
+La opcion manual -ConBaseLocal agrega el historico; el BAT 7 no la utiliza.
+'@ | Set-Content -LiteralPath (Join-Path $StageRoot 'LEEME_OPERADOR.txt') -Encoding UTF8
+}
 
 if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
     throw 'No se encontró tar.exe de Windows; no se puede crear un ZIP íntegro de este tamaño.'
