@@ -1431,15 +1431,15 @@ export class CommercialDashboardController implements OnInit {
     const metrics = this.metrics();
     const locked = this.storeFilterLocked();
     const format = this.filteredStores()[0]?.format?.toUpperCase();
-    const singleGeneralStore = this.cloud.accessProfile()?.roleCode === "gerencia_general" && this.selectedStores().length === 1;
+    const singleStoreContext = this.filteredStores().length === 1 && (locked || this.selectedStores().length === 1);
     const actions = [];
     const trafficNote = this.data()?.metadata.trafficCutoff ? ` Tráfico registrado hasta ${this.data()!.metadata.trafficCutoff}.` : '';
-    if (singleGeneralStore) {
-      const traffic = format === 'METRO' ? metrics.trafficMetro : metrics.trafficOther;
+    if (singleStoreContext) {
+      const traffic = metrics.traffic;
       actions.push({ label: 'TRÁFICO DE LA TIENDA', className: 'ticket-kpi traffic-kpi', title: this.number(traffic) + '. Ingresos registrados en la tienda seleccionada.' + trafficNote, action: format === 'METRO' ? 'trafficMetro' : 'trafficOther', value: this.number(traffic), valueClass: traffic == null ? 'missing' : '' });
     }
-    if (!singleGeneralStore && (!locked || format === 'METRO')) actions.push({ label: 'TRÁFICO METRO', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficMetro)}. Fórmula: ingresos registrados en METRO.`, action: 'trafficMetro', value: this.number(metrics.trafficMetro), valueClass: metrics.trafficMetro == null ? 'missing' : '' });
-    if (!singleGeneralStore && (!locked || format !== 'METRO')) actions.push({ label: 'TRÁFICO OTRAS TDS.', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficOther)}. Fórmula: ingresos registrados en otras tiendas.`, action: 'trafficOther', value: this.number(metrics.trafficOther), valueClass: metrics.trafficOther == null ? 'missing' : '' });
+    if (!singleStoreContext && (!locked || format === 'METRO')) actions.push({ label: 'TRÁFICO METRO', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficMetro)}. Fórmula: ingresos registrados en METRO.`, action: 'trafficMetro', value: this.number(metrics.trafficMetro), valueClass: metrics.trafficMetro == null ? 'missing' : '' });
+    if (!singleStoreContext && (!locked || format !== 'METRO')) actions.push({ label: 'TRÁFICO OTRAS TDS.', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficOther)}. Fórmula: ingresos registrados en otras tiendas.`, action: 'trafficOther', value: this.number(metrics.trafficOther), valueClass: metrics.trafficOther == null ? 'missing' : '' });
     actions.push({ label: 'CONVERSIÓN', className: 'ticket-kpi conversion-kpi', title: `${this.percent(metrics.conversion)}. Fórmula: transacciones ÷ tráfico.` + trafficNote, action: 'conversion', value: this.percent(metrics.conversion), valueClass: metrics.conversion == null ? 'missing' : '' });
     for (const card of actions) if (card.action === 'trafficOther') card.title += trafficNote;
     actions.push({ label: 'TICKET PROMEDIO', className: 'ticket-kpi', title: `${this.money(metrics.ticket)}. Fórmula: venta neta ÷ transacciones.`, action: 'ticket', value: this.money(metrics.ticket), valueClass: '' });
