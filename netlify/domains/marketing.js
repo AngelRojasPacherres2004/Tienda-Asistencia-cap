@@ -78,7 +78,7 @@ export function createMarketingDomain({ supabase, dbError, readAllResult, todayI
     const ids = await marketingStoreIds(user);
     let storesQuery = supabase.from("tiendas").select("id,nombre,estado").order("nombre");
     if (ids !== null) storesQuery = storesQuery.in("id", ids.length ? ids : [0]);
-    const peopleResult = await supabase.from("personal_marketing").select("*").eq("creado_por", user.id).order("nombres");
+    const peopleResult = await readAllResult(supabase.from("personal_marketing").select("*").eq("creado_por", user.id).order("nombres"));
     if (peopleResult.error) throw dbError(peopleResult.error);
     const people = peopleResult.data || [], peopleIds = people.map((row) => row.id);
     const ownedPeople = (request) => request.in("personal_id", peopleIds.length ? peopleIds : [0]);

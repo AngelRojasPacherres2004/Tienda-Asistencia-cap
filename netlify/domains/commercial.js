@@ -262,13 +262,13 @@ export function createCommercialDomain({ supabase, commercialAccess, dbError, ht
 
   async function listCommercialGoals(event, _sessionUser) {
     const year = commercialGoalsYear(event);
-    const [stores, rubros, goalsResult, annual] = await Promise.all([
-      commercialGoalStores(), commercialGoalRubros(), supabase.from("metas_comerciales_tienda")
-        .select("tienda_id,anio,mes,rubro,meta_venta,actualizado_en").eq("anio", year).order("tienda_id").order("mes"),
+    const [stores, rubros, goals, annual] = await Promise.all([
+      commercialGoalStores(), commercialGoalRubros(), fetchAllReportPages(supabase.from("metas_comerciales_tienda")
+        .select("tienda_id,anio,mes,rubro,meta_venta,actualizado_en").eq("anio", year).order("tienda_id").order("mes").order("rubro")),
       supabase.from("metas_comerciales_anuales").select("anio,meta_venta,actualizado_en").eq("anio", year).maybeSingle(),
     ]);
-    if (goalsResult.error || annual.error) throw dbError(goalsResult.error || annual.error);
-    const goals = goalsResult.data || []; let annualTarget = annual.data?.meta_venta ?? "";
+    if (annual.error) throw dbError(annual.error);
+    let annualTarget = annual.data?.meta_venta ?? "";
     const allowed = new Set(stores.map(store => Number(store.id)));
     const merged = new Map();
     for (const row of goals.filter(row => allowed.has(Number(row.tienda_id)))) merged.set(`${row.tienda_id}|${row.mes}|${cleanText(row.rubro)}`, row);
@@ -320,13 +320,13 @@ export function createCommercialDomain({ supabase, commercialAccess, dbError, ht
       const { error } = await supabase.from("metas_comerciales_tienda").insert(rows.slice(index, index + 500));
       if (error) throw dbError(error);
     }
-    const [annualResult, categoryResult] = await Promise.all([
+    const [annualResult, categoryRows] = await Promise.all([
       supabase.from("metas_comerciales_anuales").select("anio").eq("anio", year).maybeSingle(),
-      supabase.from("metas_comerciales_tienda").select("meta_venta").eq("anio", year).in("rubro", ["TEXTIL", "CALZADO"]),
+      fetchAllReportPages(supabase.from("metas_comerciales_tienda").select("meta_venta").eq("anio", year).in("rubro", ["TEXTIL", "CALZADO"]).order("tienda_id").order("mes").order("rubro")),
     ]);
-    if (annualResult.error || categoryResult.error) throw dbError(annualResult.error || categoryResult.error);
+    if (annualResult.error) throw dbError(annualResult.error);
     if (!annualResult.data) {
-      const target = (categoryResult.data || []).reduce((total, row) => total + Number(row.meta_venta || 0), 0);
+      const target = categoryRows.reduce((total, row) => total + Number(row.meta_venta || 0), 0);
       const { error } = await supabase.from("metas_comerciales_anuales").insert({ anio: year, meta_venta: target,
         actualizado_por: user.id, actualizado_en: new Date().toISOString() });
       if (error) throw dbError(error);
