@@ -49,7 +49,7 @@ export default function Login({ onLogin }) {
           <div className="portal-login__help"><ShieldCheck size={16}/><span>¿Necesitas acceso? Contacta al administrador de tu tienda.</span></div>
         </form>
       </section>
-      <footer className="portal-login__footer"><span>Almacén de Remates · Asiste</span></footer>
+      <footer className="portal-login__footer"><span>Almacén de Remates · Asiste</span><nav aria-label="Información legal de Marketing"><a href="/legal/marketing-privacidad.html">Privacidad de Marketing</a><a href="/legal/marketing-terminos.html">Términos de servicio</a></nav></footer>
     </div>
   </main>;
 }
