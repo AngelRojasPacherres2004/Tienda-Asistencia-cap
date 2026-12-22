@@ -1421,7 +1421,7 @@ export class CommercialDashboardController implements OnInit {
       { label: 'NOTAS DE CRÉDITO', title: `${this.money(metrics.notes)}. Fórmula: notas de crédito.`, value: this.money(metrics.notes, true) },
       { label: 'DESCUENTO TOTAL', title: `${this.money(metrics.discount)}. Fórmula: venta sugerida − venta real.`, value: this.money(metrics.discount, true) },
       { label: 'VENTA NETA', className: 'net-kpi', title: `${this.money(metrics.net)}. Fórmula: bruta − descuentos − NC.`, value: this.money(metrics.net, true) },
-      { label: 'PROYECCIÓN CIERRE', className: 'projection-kpi actionable-kpi', action: 'projection', title: `${this.money(metrics.projectedClose)}. Fórmula: venta neta acumulada + promedio histórico de los meses pendientes.`, value: this.money(metrics.projectedClose, true) },
+      { label: 'PROYECCIÓN CIERRE', className: 'projection-kpi actionable-kpi', action: 'projection', title: metrics.projectionError || `${this.money(metrics.projectedClose)}. Cierre ${this.selectedMonths().length ? 'de los meses seleccionados' : 'anual'}: venta neta real + promedio histórico proporcional a los días pendientes.`, value: this.money(metrics.projectedClose, true) },
       { label: 'BRECHA ACUMULADA', className: 'projection-meta-kpi', title: `${this.money(gap)}. Fórmula: cuota − venta neta.`, value: `${gap != null && gap <= 0 ? '▲ ' : '▼ '}${this.money(Math.abs(gap || 0), true)}`, valueClass: (gap || 0) <= 0 ? 'positive' : 'negative' },
       { label: 'VENTA PROMEDIO DIARIA', className: 'featured-kpi daily-average-kpi', title: `${this.money(metrics.dailyAverage)}. Fórmula: venta neta ÷ días del período.`, value: this.money(metrics.dailyAverage, true) },
     ] };
@@ -2062,8 +2062,8 @@ export class CommercialDashboardController implements OnInit {
       title: 'PROYECCIÓN DE CIERRE', closeLabel: 'Cerrar detalle de proyección',
       chartId: 'projection-close-chart', chartLabel: 'Proyección de venta de los meses pendientes',
       hideChart: true,
-      hasData: rows.length > 0, emptyText: 'El año seleccionado ya no tiene meses pendientes.',
-      dataNote: `Venta neta acumulada + promedio de los meses pendientes de ${this.year() - 1} y ${this.year() - 2}. Si falta un año, se usa el disponible.`,
+      hasData: rows.length > 0, emptyText: detail.error || 'El período seleccionado ya está cerrado: la proyección coincide con su venta neta real.',
+      dataNote: detail.error || `Cierre ${this.selectedMonths().length ? 'de los meses seleccionados' : 'anual'} = venta neta real (${this.money(detail.actualYtd)}) + estimación pendiente (${this.money(detail.base)}). Promedio de los mismos meses de ${this.year() - 1} y ${this.year() - 2}, proporcional a los días pendientes. Si falta un año, se usa el disponible.`,
       option: blackChartText({
         animation: false, tooltip: { trigger: 'axis' }, grid: { left: 72, right: 24, top: 28, bottom: 42 },
         xAxis: { type: 'category', data: rows.map(row => MONTHS[row.month - 1]) },
@@ -2528,23 +2528,28 @@ export class CommercialDashboardController implements OnInit {
       : rows;
   }
 
-  // Venta neta acumulada + promedio de los mismos meses pendientes de los dos años anteriores.
+  // El cierre respeta meses seleccionados; sin selección estima el cierre anual.
   private salesProjection(actual: number) {
     const currentYear = this.year();
     const lastPeriod = [...this.selectedSalesPeriods()].at(-1);
-    if (!lastPeriod) return { value: null, base: null, growth: null, error: null, actualYtd: 0, historicYtd: 0, ytdForecast: 0, seasonalForecast: 0, runRateForecast: 0, weights: { ytd: 1, seasonal: 0, runRate: 0 }, months: [] };
+    if (!lastPeriod || this.dateRangeActive()) return { value: null, base: null, growth: null, error: this.dateRangeActive() ? 'Selecciona meses completos o Acumulado para consultar la proyección de cierre.' : null, actualYtd: 0, historicYtd: 0, ytdForecast: 0, seasonalForecast: 0, runRateForecast: 0, weights: { ytd: 1, seasonal: 0, runRate: 0 }, months: [] };
     const lastMonth = lastPeriod % 100;
     const ids = this.filteredStoreIds();
+    const monthlyScope = this.selectedMonths().length > 0;
     const actualPeriods = Array.from({ length: lastMonth }, (_, index) => currentYear * 100 + index + 1);
-    const actualYtd = sum(this.rowsForPeriods(actualPeriods, ids), 'net');
+    const actualYtd = monthlyScope ? actual : sum(this.rowsForPeriods(actualPeriods, ids), 'net');
     const cutoff = this.data()?.metadata.salesCutoff || '';
     const cutoffDay = Number(cutoff.slice(8, 10));
-    const partial = currentYear === Number(cutoff.slice(0, 4)) && !this.selectedMonths().length && cutoffDay > 0;
-    const progress = partial ? Math.min(1, cutoffDay / new Date(currentYear, lastMonth, 0).getDate()) : 1;
-    const remaining = [
-      ...(lastMonth && progress < 1 ? [{ month: lastMonth, weight: 1 - progress }] : []),
-      ...Array.from({ length: Math.max(0, 12 - lastMonth) }, (_, index) => ({ month: lastMonth + index + 1, weight: 1 })),
-    ];
+    const cutoffYear = Number(cutoff.slice(0, 4));
+    const cutoffMonth = Number(cutoff.slice(5, 7));
+    const partialWeight = (month: number) => currentYear === cutoffYear && month === cutoffMonth && cutoffDay > 0
+      ? Math.max(0, 1 - cutoffDay / new Date(currentYear, month, 0).getDate()) : 0;
+    const remaining = monthlyScope
+      ? [...this.selectedSalesPeriods()].map(period => ({ month: period % 100, weight: partialWeight(period % 100) })).filter(row => row.weight > 0)
+      : [
+        ...(partialWeight(lastMonth) > 0 ? [{ month: lastMonth, weight: partialWeight(lastMonth) }] : []),
+        ...Array.from({ length: Math.max(0, 12 - lastMonth) }, (_, index) => ({ month: lastMonth + index + 1, weight: 1 })),
+      ];
     const months = remaining.map(({ month, weight }) => {
       const previousRows = this.rowsForPeriods([(currentYear - 1) * 100 + month], ids);
       const olderRows = this.rowsForPeriods([(currentYear - 2) * 100 + month], ids);
@@ -2557,7 +2562,7 @@ export class CommercialDashboardController implements OnInit {
     const complete = months.every(row => row.available);
     const base = months.reduce((total, row) => total + row.projected, 0);
     const forecast = actualYtd + base;
-    return { value: complete ? forecast : null, base: complete ? base : null, growth: null, error: null,
+    return { value: complete ? forecast : null, base: complete ? base : null, growth: null, error: complete ? null : 'No hay histórico suficiente para estimar los meses pendientes.',
       actualYtd, historicYtd: 0, ytdForecast: forecast, seasonalForecast: forecast, runRateForecast: forecast,
       weights: { ytd: 1, seasonal: 0, runRate: 0 }, months };
   }
@@ -3079,9 +3084,10 @@ export class CommercialDashboardController implements OnInit {
         cumplimientoMeta: 'venta neta ÷ meta del mismo período',
       },
       metodologiaProyeccionCierre: {
-        formula: 'Cierre = venta acumulada real + (histórico de meses pendientes × factor)',
-        promedioHistorico: '60% del mismo período del año anterior + 40% de dos años antes',
-        factorCrecimiento: 'Factor = venta acumulada actual ÷ venta acumulada histórica comparable; limitado entre 70% y 130%',
+        formula: 'Cierre del alcance seleccionado = venta neta real + promedio histórico proporcional a los días pendientes',
+        alcance: this.selectedMonths().length ? 'Solo los meses seleccionados' : 'Cierre anual',
+        promedioHistorico: 'Promedio simple de los mismos meses de los dos años anteriores; si falta uno, se usa el disponible',
+        factorCrecimiento: 'No se aplica factor de crecimiento; solo la proporción de días pendientes del mes parcial',
         ventaHistoricaMesesRestantes: metrics.projectionBase,
         factorCrecimientoActual: metrics.projectionGrowth,
         resultado: metrics.projectedClose,

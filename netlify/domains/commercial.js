@@ -196,14 +196,14 @@ export function createCommercialDomain({ supabase, commercialAccess, dbError, ht
     const stores = (mappings || []).filter(row => row.tienda_id != null);
     if (!stores.length) return { goals: [] };
     const dashboardByStore = new Map(stores.map(row => [Number(row.tienda_id), row.dashboard_store_id]));
-    const [goalsResult, annualResult] = await Promise.all([
-      supabase.from("metas_comerciales_tienda")
+    const [goalRows, annualResult] = await Promise.all([
+      fetchAllReportPages(supabase.from("metas_comerciales_tienda")
         .select("tienda_id,anio,mes,rubro,meta_venta,actualizado_en")
-        .in("tienda_id", [...dashboardByStore.keys()]).order("anio").order("mes"),
+        .in("tienda_id", [...dashboardByStore.keys()]).order("anio").order("mes").order("tienda_id").order("rubro")),
       supabase.from("metas_comerciales_anuales").select("anio,meta_venta,actualizado_en").order("anio"),
     ]);
-    if (goalsResult.error || annualResult.error) throw dbError(goalsResult.error || annualResult.error);
-    const goalRows = goalsResult.data || []; const annualRows = annualResult.data || [];
+    if (annualResult.error) throw dbError(annualResult.error);
+    const annualRows = annualResult.data || [];
     const mergedGoals = new Map();
     for (const row of goalRows) {
       const goal = {

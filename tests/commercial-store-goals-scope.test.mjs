@@ -1,3 +1,4 @@
+import {readRows} from '../netlify/lib/read-rows.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCommercialDomain } from '../netlify/domains/commercial.js';
@@ -21,6 +22,7 @@ test('el endpoint conserva las metas de tienda y mes aunque exista una meta corp
     let rows = tables[name];
     const query = {
       select() { return query; }, order() { return query; },
+      range(from,to){return Promise.resolve({data:rows.slice(from,to+1),error:null});},
       eq(key, value) { rows = rows.filter(row => row[key] === value); return query; },
       in(key, values) { rows = rows.filter(row => values.includes(row[key])); return query; },
       maybeSingle() { return Promise.resolve({ data: rows[0], error: null }); },
@@ -28,7 +30,7 @@ test('el endpoint conserva las metas de tienda y mes aunque exista una meta corp
     };
     return query;
   } };
-  const domain = createCommercialDomain({ supabase, commercialAccess, aggregateCommercialGoalTotals,
+  const domain = createCommercialDomain({ supabase, commercialAccess, aggregateCommercialGoalTotals, fetchAllReportPages:readRows,
     cleanText: value => String(value || '').trim(), dbError: error => error,
     httpError: message => new Error(message) });
   const result = await domain.commercialStoreGoals({ id: 1, tienda_id: 10 });
@@ -41,4 +43,11 @@ test('el endpoint conserva las metas de tienda y mes aunque exista una meta corp
   const imported = await domain.commercialStoreGoals({id:1,tienda_id:10});
   assert.equal(imported.goals.find(row=>!row.category&&row.periodId===202601).target,123);
   assert.equal(imported.goals.find(row=>!row.category&&row.periodId===202602).target,400);
+});
+
+test('metas despues de la fila 1000 se incluyen completas sin convertir la brecha en un excedente falso',async()=>{
+ const stores=Array.from({length:31},(_,i)=>({tienda_id:i+1,dashboard_store_id:'T'+(i+1)}));const goals=[];for(const anio of [2024,2025,2026])for(let mes=1;mes<=12;mes++)for(const store of stores)goals.push({tienda_id:store.tienda_id,anio,mes,rubro:'',meta_venta:100});
+ let pages=0;const tables={usuarios:[{id:1,rol:'gerencia_general',estado:'activo'}],commercial_user_scopes:[],commercial_store_map:stores,metas_comerciales_anuales:[],metas_comerciales_tienda:goals};
+ const supabase={from(name){let rows=tables[name];const q={select(){return q;},order(){return q;},eq(k,v){rows=rows.filter(r=>r[k]===v);return q;},in(k,values){rows=rows.filter(r=>values.includes(r[k]));return q;},maybeSingle(){return Promise.resolve({data:rows[0],error:null});},range(from,to){pages++;return Promise.resolve({data:rows.slice(from,to+1),error:null});},then(resolve,reject){return Promise.resolve({data:rows.slice(0,1000),error:null}).then(resolve,reject);}};return q;}};
+ const domain=createCommercialDomain({supabase,commercialAccess,aggregateCommercialGoalTotals,fetchAllReportPages:readRows,cleanText:v=>String(v||'').trim(),dbError:e=>e,httpError:m=>Error(m)});const result=await domain.commercialStoreGoals({id:1});const december=result.goals.filter(r=>r.periodId===202612);assert.equal(december.length,31);assert.equal(december.reduce((s,r)=>s+r.target,0),3100);assert.equal(pages,2);
 });

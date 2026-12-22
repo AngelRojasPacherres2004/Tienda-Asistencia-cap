@@ -17,10 +17,11 @@ vm.runInNewContext(code, { exports, sum: (rows, key) => rows.reduce((total, row)
 
 test('el cierre suma el promedio mensual sin ajustar por tendencia y distingue cero de ausencia', () => {
   const subject = new exports.Subject();
+  subject.dateRangeActive = () => false;
   subject.year = () => 2026;
   subject.activeMonths = () => [10];
   subject.selectedSalesPeriods = () => new Set([202610]);
-  subject.selectedMonths = () => [10];
+  subject.selectedMonths = () => []; // Acumulado: cierre anual.
   subject.filteredStoreIds = () => new Set(['store']);
   subject.data = () => ({ metadata: { salesCutoff: '2026-10-31' } });
   const amounts = new Map([[202601, 1000], [202511, 200], [202411, 400], [202512, 0], [202412, 600]]);
@@ -36,12 +37,13 @@ for (const partial of [false, true]) {
   test(`los pesos suman 100% y un ritmo constante conserva el cierre anual (parcial: ${partial})`, () => {
     for (let month = 1; month <= 12; month++) {
       const subject = new exports.Subject();
+  subject.dateRangeActive = () => false;
       const day = partial ? 15 : new Date(2026, month, 0).getDate();
       const cutoff = `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       subject.year = () => 2026;
       subject.activeMonths = () => [month];
       subject.selectedSalesPeriods = () => new Set([202600 + month]);
-      subject.selectedMonths = () => partial ? [] : [month];
+      subject.selectedMonths = () => []; // Estos casos verifican el cierre anual.
       subject.filteredStoreIds = () => new Set(['store']);
       subject.data = () => ({ metadata: { salesCutoff: cutoff } });
       subject.rowsForPeriods = periods => periods.map(period => {
