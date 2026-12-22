@@ -1505,7 +1505,7 @@ export class CommercialDashboardController implements OnInit {
     }
     const personnel = activeWorkers ? this.number(workers.length) : 'N/A';
     const saleCollaborator = this.selectedSalesPeriods().size && activeWorkers && workers.length ? metrics.net / workers.length : null;
-    const showTopStore = ['gerencia_general', 'gerente_comercial', 'jefe_zonal', 'coach'].includes(this.cloud.accessProfile()?.roleCode || '');
+    const showTopStore = !this.selectedStores().length && ['gerencia_general', 'gerente_comercial', 'jefe_zonal', 'coach'].includes(this.cloud.accessProfile()?.roleCode || '');
     const sales = grouped(this.yearRows().filter(row => this.selectedSalesPeriods().has(row.periodId)), row => row.storeId);
     const topStore = activeWorkers ? this.filteredStores().map(store => {
       const count = workers.filter(worker => worker.storeId === store.storeId).length;

@@ -47,6 +47,7 @@ function setup() {
   const subject = new exports.Subject();
   subject.people = signal({ activeWorkers: [worker({ role: 'seguridad' }), worker({ role: 'jefe_tienda' }), worker({ storeId: 'OTRA' })] });
   subject.role = signal('jefe_tienda');
+  subject.selectedStores = signal([]);
   subject.operationalSummary = subject.people;
   subject.cloud = { accessProfile: () => ({ roleCode: subject.role() }) };
   subject.filteredStoreIds = () => new Set(['AYA']);
@@ -74,7 +75,7 @@ test('las tarjetas usan los activos de la tienda y actualizan el denominador al 
   assert.equal(s.talentKpiModel().birthdays, 'N/A');
 });
 
-test('tienda más productiva está habilitada para supervisores con su alcance filtrado', () => {
+test('tienda más productiva solo aparece para supervisores al seleccionar todas las tiendas', () => {
   const s = setup();
   for (const role of ['jefe_tienda', 'asistente_tienda', '']) {
     s.role.set(role);
@@ -84,5 +85,11 @@ test('tienda más productiva está habilitada para supervisores con su alcance f
     s.role.set(role);
     assert.equal(s.talentKpiModel().showTopStore, true);
     assert.equal(s.talentKpiModel().topStore, 'AYA');
+    s.selectedStores.set(['AYA']);
+    assert.equal(s.talentKpiModel().showTopStore, false);
+    s.selectedStores.set(['AYA', 'OTRA']);
+    assert.equal(s.talentKpiModel().showTopStore, false);
+    s.selectedStores.set([]);
+    assert.equal(s.talentKpiModel().showTopStore, true);
   }
 });

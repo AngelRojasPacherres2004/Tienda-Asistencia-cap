@@ -1,3 +1,10 @@
+import {fetchMetaSocialOverview} from '../lib/social-overview.js';
+import {fetchTikTokProfile} from '../lib/tiktok-oauth.js';
+import {fetchFacebookVideoDetails} from '../lib/facebook-video-details.js';
+import {fetchFacebookFollowerHistory} from '../lib/facebook-follower-history.js';
+import {resolveTikTokConnection} from '../lib/tiktok-connection.js';
+import {fetchTikTokInsights,fetchTikTokCover} from '../lib/tiktok-insights.js';
+import {fetchFacebookVideos} from '../lib/facebook-videos.js';
 import { databaseErrorResponse } from "../lib/database-errors.js";
 import { commercialJsonResponse } from "../lib/commercial-json-response.js";
 import { createSecurityAppDomain } from "../domains/security-app.js";
@@ -811,6 +818,31 @@ export async function handler(event) {
       if(error)throw httpError('No se pudo guardar la conexión con Meta.',503);
       return json(200,{configured:true,updatedAt,page:facebook.page,campaignWarning});
     }
+    if(path === '/marketing/social-overview' && method === 'GET'){
+      ensureAuth(event,'marketing');
+      const [meta,tiktok]=await Promise.allSettled([
+        resolveMetaConnection(supabase,jwtSecret()).then(config=>fetchMetaSocialOverview(config)),
+        resolveTikTokConnection(supabase,jwtSecret()).then(connection=>fetchTikTokProfile(connection.accessToken))
+      ]);
+      return json(200,{...(meta.status==='fulfilled'?meta.value:{facebook:{error:'No se pudo consultar Facebook.'},instagram:{error:'No se pudo consultar Instagram.'}}),tiktok:tiktok.status==='fulfilled'?tiktok.value:{error:'No se pudo consultar TikTok. Revisa su conexión y permisos.'},fetchedAt:new Date().toISOString()});
+    }
+    if(path === '/marketing/facebook-videos' && method === 'GET'){
+      ensureAuth(event,'marketing');
+      const config=await resolveMetaConnection(supabase,jwtSecret());
+      const query=event.queryStringParameters||{};
+      return json(200,await (query.videoId?fetchFacebookVideoDetails(config,query.videoId,fetch,query.kind||'videos'):fetchFacebookVideos(config,query)));
+    }
+    if(path === '/marketing/tiktok-cover' && method === 'GET'){
+      ensureAuth(event,'marketing');
+      const connection=await resolveTikTokConnection(supabase,jwtSecret());
+      const image=await fetchTikTokCover(connection.accessToken,event.queryStringParameters?.id);
+      return {statusCode:200,headers:{'Content-Type':image.type,'Cache-Control':'private, max-age=1800','X-Content-Type-Options':'nosniff'},isBase64Encoded:true,body:image.body};
+    }
+    if (path === '/marketing/tiktok-insights' && method === 'GET') {
+      ensureAuth(event,'marketing');
+      try {return json(200,await fetchTikTokInsights(await resolveTikTokConnection(supabase,jwtSecret()),event.queryStringParameters||{}));}
+      catch(error) {throw httpError(error.message||'No se pudo consultar TikTok.',error.status||502);}
+    }
     if (path === "/marketing/meta-campaigns" && method === "GET") {
       ensureAuth(event, "marketing");
       try {
@@ -822,6 +854,10 @@ export async function handler(event) {
     if (path === "/marketing/meta-ad-preview" && method === "GET") {
       ensureAuth(event, "marketing");
       return json(200, await fetchMetaAdPreview(await resolveMetaConnection(supabase,jwtSecret()),event.queryStringParameters?.adId));
+    }
+    if(path === '/marketing/facebook-history' && method === 'GET') {
+      ensureAuth(event,'marketing');
+      return json(200,await fetchFacebookFollowerHistory(await resolveMetaConnection(supabase,jwtSecret()),event.queryStringParameters?.year));
     }
     if (path === "/marketing/facebook-insights" && method === "GET") {
       ensureAuth(event, "marketing");

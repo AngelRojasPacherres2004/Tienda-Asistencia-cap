@@ -39,3 +39,17 @@ test('conjuntos y anuncios se consultan dentro de la cuenta y con sus padres y c
 test('rechaza niveles e identificadores ajenos antes de hacer solicitudes',async()=>{
  for(const query of [{level:'unknown'},{level:'ads',campaignId:'../me'},{level:'ads',adsetId:'123'},{level:'adsets',campaignId:'1',adsetId:'2'}])await assert.rejects(fetchMetaCampaigns(config,query,()=>{throw Error('no debe consultar');}),/no válido|no válida|Selecciona/);
 });
+
+test('estado y fechas se filtran en Meta antes de paginar, con el mismo rango en las métricas',async()=>{
+ for(const status of ['active','inactive']){
+ const result=await fetchMetaCampaigns(config,{period:'custom',since:'2026-12-01',until:'2026-12-10',status,after:'page2'},async url=>{
+ const u=new URL(url);
+ if(u.pathname.endsWith('/campaigns')){assert.deepEqual(JSON.parse(u.searchParams.get('filtering')),[{field:'effective_status',operator:status==='active'?'IN':'NOT_IN',value:['ACTIVE']}]);assert.equal(u.searchParams.get('after'),'page2');assert.ok(u.searchParams.get('fields').includes('insights.time_range({"since":"2026-12-01","until":"2026-12-10"})'));return Response.json({data:[]});}
+ if(u.pathname.endsWith('/insights')){assert.deepEqual(JSON.parse(u.searchParams.get('time_range')),{since:'2026-12-01',until:'2026-12-10'});assert.equal(u.searchParams.has('date_preset'),false);return Response.json({data:[]});}
+ return Response.json({id:'act_123'});
+ });assert.deepEqual(result.range,{since:'2026-12-01',until:'2026-12-10'});
+ }
+});
+test('rechaza fechas imposibles, incompletas, invertidas y estados desconocidos antes de consultar',async()=>{
+ for(const query of [{period:'custom',since:'2026-02-30',until:'2026-03-01'},{period:'custom',since:'2026-12-10',until:'2026-12-01'},{period:'custom'},{status:'unknown'}])await assert.rejects(fetchMetaCampaigns(config,query,()=>{throw Error('no debe consultar');}),/válido/);
+});

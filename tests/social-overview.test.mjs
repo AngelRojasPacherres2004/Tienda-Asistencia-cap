@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {fetchMetaSocialOverview} from '../netlify/lib/social-overview.js';
+const config={token:'private',pageId:'123'};
+test('retrieves only Instagram linked to the configured page and exposes no credentials',async()=>{
+ const ids=[];const r=await fetchMetaSocialOverview(config,async(url,options)=>{const u=new URL(url);ids.push(u.pathname);assert.equal(options.headers.Authorization,'Bearer private');const f=u.searchParams.get('fields');return Response.json(f.includes('instagram_business_account')?{id:'123',instagram_business_account:{id:'456'}}:u.pathname.endsWith('/456')?{id:'456',username:'brand',followers_count:300,follows_count:20,media_count:40}:{id:'123',name:'Brand',followers_count:200,fan_count:150});});
+ assert.equal(r.facebook.followers,200);assert.equal(r.instagram.followers,300);assert.equal(r.instagram.posts,40);assert.ok(ids.includes('/v26.0/456'));assert.ok(!JSON.stringify(r).includes('private'));
+});
+test('missing Instagram never erases Facebook or invents follower counts',async()=>{const r=await fetchMetaSocialOverview(config,async url=>Response.json(new URL(url).searchParams.get('fields').includes('instagram_business_account')?{id:'123'}:{id:'123',followers_count:0,fan_count:0}));assert.equal(r.facebook.followers,0);assert.equal(r.instagram.followers,undefined);assert.match(r.instagram.error,/vinculada/);});
+test('separate failures and mismatched identities remain unavailable',async()=>{const r=await fetchMetaSocialOverview(config,async()=>Response.json({id:'999',followers_count:999}));assert.ok(r.facebook.error);assert.ok(r.instagram.error);assert.equal(r.facebook.followers,undefined);});
+
+test('Facebook extras count accessible posts and label likes as a bounded sample, not lifetime totals',async()=>{
+ const r=await fetchMetaSocialOverview(config,async url=>{const u=new URL(url),f=u.searchParams.get('fields');if(u.pathname.endsWith('/published_posts')){assert.equal(u.searchParams.get('summary'),'true');return Response.json({data:[{id:'1'}],summary:{total_count:25}});}if(u.pathname.endsWith('/videos'))return Response.json({data:[{id:'1',likes:{summary:{total_count:6}}},{id:'2',likes:{summary:{total_count:4}}}]});if(f==='id,access_token')return Response.json({id:'123',access_token:'page-private'});return Response.json({id:'123',followers_count:200,fan_count:150});});
+ assert.equal(r.facebook.posts,25);assert.equal(r.facebook.videoSampleLikes,10);assert.equal(r.facebook.videoSampleSize,2);assert.equal(r.facebook.likes,undefined);assert.ok(!JSON.stringify(r).includes('private'));
+});

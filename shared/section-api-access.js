@@ -14,10 +14,11 @@ export function allowsSectionRequest(user, method, path) {
   if (path.startsWith('/systems/batches') || path.startsWith('/systems/uploads')) return has('sistemas');
   if (user.rol === 'marketing' && get && ['/trafico/matriz', '/marketing/attendance'].includes(path)) return has('marketing-inicio') || path === '/marketing/attendance' && has('marketing-asistencia');
   if (path.startsWith('/marketing')) {
+      if(['/marketing/social-overview','/marketing/tiktok-insights','/marketing/tiktok-cover','/marketing/facebook-videos'].includes(path)) return get && has('marketing-seguidores');
     if(path === '/marketing/meta-settings') return ['GET','PUT'].includes(method) && has('marketing-ajustes');
     if (get && path === '/marketing') return [...sections].some(id => id.startsWith('marketing-'));
     if (path === '/marketing/sales') return get && has('marketing-inicio');
-    if (path === '/marketing/facebook-insights' || path === '/marketing/meta-campaigns' || path === '/marketing/meta-ad-preview') return get && has('marketing-seguidores');
+    if (path === '/marketing/facebook-history' || path === '/marketing/facebook-insights' || path === '/marketing/meta-campaigns' || path === '/marketing/meta-ad-preview') return get && has('marketing-seguidores');
     const module = path.split('/')[2];
     const ids = {services:'marketing-servicios',staff:'marketing-personal',attendance:'marketing-asistencia',validations:'marketing-validacion',trainings:'marketing-capacitaciones',warnings:'marketing-incidencias',errors:'marketing-incidencias',incidents:'marketing-incidencias',campaigns:'marketing-campanas',deliverables:'marketing-campanas',followers:'marketing-seguidores'};
     return has(ids[module]);

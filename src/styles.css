@@ -1433,6 +1433,8 @@ h1, h2, h3, strong { font-family: "Manrope", "DM Sans", sans-serif; }
 .attendance-filter-fab { position: fixed; z-index: 151; top: 50%; right: 0; display: grid; place-items: center; width: 46px; height: 52px; min-height: 52px; padding: 0; border: 0; border-radius: 12px 0 0 12px; color: #fff; background: #123a8c; box-shadow: 0 4px 18px #17203340; transform: translateY(-50%); cursor: pointer; }
 .attendance-filter-fab.open { color: #fff; background: #123a8c; }
 .attendance-filter-fab:hover { background: #153e76; }
+.attendance-matrix-panel--inline-filters .attendance-filter-fab { position: static; inset: auto; transform: none; display: inline-flex; gap: 8px; width: auto; min-height: 40px; height: auto; margin: 12px 16px; padding: 10px 14px; border-radius: 10px; box-shadow: none; z-index: auto; font: inherit; }
+.attendance-matrix-panel--inline-filters .attendance-filter-popover { position: relative; inset: auto; transform: none; width: auto; max-width: 100%; max-height: none; margin: 0 16px 16px; z-index: auto; box-shadow: none; backdrop-filter: none; }
 .attendance-filter-popover { position: fixed; z-index: 150; top: 50%; right: 62px; width: min(286px, calc(100vw - 90px)); max-height: calc(100vh - 32px); display: grid; gap: 13px; padding: 18px; border: 1px solid rgba(220,184,107,.28); border-left: 4px solid #d8b565; border-radius: 13px; background: rgba(20,20,22,.98); box-shadow: 0 20px 55px rgba(0,0,0,.58); backdrop-filter: blur(12px); transform: translateY(-50%); overflow-y: auto; }
 .attendance-filter-popover__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .attendance-filter-popover__head h3 { margin: 5px 0 0; color: #f1eadf; font-size: 16px; }

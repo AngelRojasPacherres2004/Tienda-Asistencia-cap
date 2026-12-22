@@ -281,7 +281,7 @@ const attendanceCodes = {
   suspension: { code: "S", label: "Suspensión" },
 };
 
-export function AttendanceMatrix({ people, errors, onNavigate, tiendaId, readOnly = false, period, onPeriodChange, isZonal = false, storeId, showErrors = true, showPeriodFilter = true, tableOnly = false }) {
+export function AttendanceMatrix({ people, errors, onNavigate, tiendaId, readOnly = false, period, onPeriodChange, isZonal = false, storeId, showErrors = true, showPeriodFilter = true, tableOnly = false, inlineFilters = false }) {
   const dragScroll = useMemo(() => createMouseDragScroll(), []);
   const currentDate = todayISO();
   const { year, monthNumber, week, day } = period;
@@ -340,7 +340,7 @@ export function AttendanceMatrix({ people, errors, onNavigate, tiendaId, readOnl
     setWorkerId(""); setIncludeInactive(false); onPeriodChange({ year: currentDate.slice(0, 4), monthNumber: currentDate.slice(5, 7), week: "", day: "" });
   };
 
-  return <><section className={`panel attendance-matrix-panel ${expanded ? "attendance-matrix-panel--expanded" : ""}`}>
+  return <><section className={`panel attendance-matrix-panel ${expanded ? "attendance-matrix-panel--expanded" : ""} ${inlineFilters ? "attendance-matrix-panel--inline-filters" : ""}`}>
     <header className="panel__header attendance-matrix-header">
       <div><span className="eyebrow">Control mensual</span><h2>{!showErrors ? "Asistencia de tienda" : `Matriz de asistencia · ${monthNames[Number(monthNumber) - 1]} ${year}`}</h2><p>{!showErrors && `${monthNames[Number(monthNumber) - 1]} ${year} · `}Resumen diario del personal de la tienda.</p></div>
       <div className="attendance-matrix-actions">
@@ -353,7 +353,7 @@ export function AttendanceMatrix({ people, errors, onNavigate, tiendaId, readOnl
     </div>
     {visiblePeople.length > 0 && <p className="attendance-matrix-hint">Desliza la matriz hacia los lados para ver todos los días.</p>}
     {loadingRecords && <div className="attendance-matrix-sync"><span />Actualizando datos de {year}…</div>}
-    {showPeriodFilter && <button type="button" className={`attendance-filter-fab ${filtersOpen ? "open" : ""}`} onClick={() => setFiltersOpen((value) => !value)} aria-expanded={filtersOpen} aria-label="Filtros de período" title="Filtros de período"><SlidersHorizontal size={24} aria-hidden="true" /></button>}
+    {showPeriodFilter && <button type="button" className={`attendance-filter-fab ${filtersOpen ? "open" : ""}`} onClick={() => setFiltersOpen((value) => !value)} aria-expanded={filtersOpen} aria-label={inlineFilters ? "Filtros de la matriz de asistencia" : "Filtros de período"} title={inlineFilters ? "Filtros de la matriz de asistencia" : "Filtros de período"}><SlidersHorizontal size={24} aria-hidden="true" />{inlineFilters && <span>{filtersOpen ? "Ocultar filtros de matriz" : "Filtrar matriz"}</span>}</button>}
     {showPeriodFilter && filtersOpen && <aside className="attendance-filter-popover">
       <div className="attendance-filter-popover__head"><div><span className="eyebrow">Periodo global</span><h3>Filtros de matriz</h3></div><button className="icon-button" onClick={() => setFiltersOpen(false)} aria-label="Cerrar filtros"><X size={16} /></button></div>
       <label className="field"><span>Trabajador</span><select value={workerId} onChange={(event) => setWorkerId(event.target.value)}><option value="">Todos los trabajadores</option>{people.filter((person) => includeInactive || person.estado === "activo").map((person) => <option key={person.id} value={person.id}>{person.nombres} {person.apellidos}</option>)}</select></label>

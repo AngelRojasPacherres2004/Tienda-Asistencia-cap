@@ -111,7 +111,7 @@ export default function CommercialDashboard({ user, embedded = false, renderSect
       <TrainingDevelopmentPanel rows={data.dashboard.progresoCursos || []} year={effectiveYear} />
       {showAttendance && (personnel === null
         ? personnelError ? <Notice type="error">No se pudo cargar el personal de la matriz: {personnelError}</Notice> : <Loading />
-        : <AttendanceMatrix key={selectedStoreId} people={personnel.filter(person => String(person.tienda_id) === selectedStoreId)} errors={[]} tiendaId={selectedStoreId} storeId={selectedStoreId} readOnly tableOnly showErrors={false} period={attendancePeriod} onPeriodChange={setAttendancePeriod} />)}
+        : <AttendanceMatrix key={selectedStoreId} people={personnel.filter(person => String(person.tienda_id) === selectedStoreId)} errors={[]} tiendaId={selectedStoreId} storeId={selectedStoreId} readOnly tableOnly showErrors={false} inlineFilters={user?.rol === 'gerente_comercial'} period={attendancePeriod} onPeriodChange={setAttendancePeriod} />)}
 </div>,
   };
   if (embedded && renderSections) return renderSections(sections);

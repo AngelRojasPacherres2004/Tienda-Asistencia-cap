@@ -1,3 +1,5 @@
+import SocialVideoPreview from '../components/SocialVideoPreview';
+import './tiktok-followers.css';
 import { Modal } from '../components/UI';
 import { useEffect, useRef, useState } from "react";
 import { api, formatDate } from "../lib/api";
@@ -10,19 +12,22 @@ const number = value => value == null ? "—" : new Intl.NumberFormat("es-PE", {
 
 export default function MetaCampaigns() {
   const [period, setPeriod] = useState("last_30d"), [data, setData] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(""), [search, setSearch] = useState(""), [status, setStatus] = useState("all"), [refresh, setRefresh] = useState(0);
+  const [since,setSince] = useState(''), [until,setUntil] = useState('');
+  const validRange = period !== 'custom' || Boolean(since && until && since <= until);
   const generation = useRef(0);
   const [columns, setColumns] = useState('performance'), [sort, setSort] = useState({key:'spend',direction:-1}), [exporting,setExporting] = useState(false);
   const [level, setLevel] = useState("campaigns"), [campaign, setCampaign] = useState(null), [adset, setAdset] = useState(null), [detail, setDetail] = useState(null);
-  const query = new URLSearchParams({ period, level, ...(campaign ? { campaignId: campaign.id } : {}), ...(adset ? { adsetId: adset.id } : {}) }).toString();
+  const query = new URLSearchParams({ period, level, status, ...(period === "custom" ? {since,until} : {}), ...(campaign ? { campaignId: campaign.id } : {}), ...(adset ? { adsetId: adset.id } : {}) }).toString();
   const labels = { campaigns: "Campañas", adsets: "Conjuntos de anuncios", ads: "Anuncios" };
   const navigate = (next, parentCampaign = null, parentAdset = null) => { generation.current += 1; setLevel(next); setCampaign(parentCampaign); setAdset(parentAdset); setSearch(""); setStatus("all"); setDetail(null); setData(null); };
   useEffect(() => {
+    if (!validRange) { generation.current += 1; setData(null); setLoading(false); return; }
     const id = ++generation.current;
     setData(null); setLoading(true); setError("");
     setDetail(null);
     api(`/marketing/meta-campaigns?${query}`).then(result => { if (id === generation.current) setData(result); }).catch(e => { if (id === generation.current) setError(e.message); }).finally(() => { if (id === generation.current) setLoading(false); });
     return () => { generation.current = id + 1; };
-  }, [query, refresh]);
+  }, [query, refresh, validRange]);
   const more = async () => {
     const id = generation.current;
     setLoading(true); setError("");
@@ -33,7 +38,7 @@ export default function MetaCampaigns() {
     finally { if (id === generation.current) setLoading(false); }
   };
   const money = value => value == null || !data?.account.currency ? "—" : new Intl.NumberFormat("es-PE", { style: "currency", currency: data.account.currency }).format(value);
-  const rows = (data?.campaigns || []).filter(row => (status === "all" || row.status === status) && `${row.name} ${row.id}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a,b)=>{
+  const rows = (data?.campaigns || []).filter(row => `${row.name} ${row.id}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a,b)=>{
     const av=sort.key==='name'?a.name:a.metrics?.[sort.key],bv=sort.key==='name'?b.name:b.metrics?.[sort.key];
     if(av==null)return bv==null?0:1;if(bv==null)return -1;
     return (typeof av==='string'?av.localeCompare(bv,'es'):av-bv)*sort.direction;
@@ -56,10 +61,11 @@ export default function MetaCampaigns() {
     <header><div><span className="marketing-home__eyebrow">Meta Ads · Consulta</span><h2>Campañas, conjuntos y anuncios</h2><p>{data?.account.name || "Cuenta publicitaria"}{data?.range ? ` · ${formatDate(data.range.since)} al ${formatDate(data.range.until)}` : ""}</p></div><button type="button" className="button button--ghost" disabled={loading} onClick={() => setRefresh(value => value + 1)}>Actualizar</button></header>
     <div className="meta-campaigns__tabs" role="tablist" aria-label="Niveles de Meta Ads">{Object.entries(labels).map(([key,label])=>{const Icon=icons[key];return <button type="button" role="tab" aria-selected={level===key} key={key} onClick={()=>navigate(key)}><Icon size={18}/>{label}{key===level&&data&&<span>{data.campaigns.length}{data.nextCursor?'+':''}</span>}</button>;})}</div>
     {campaign && <div className="meta-campaigns__breadcrumb"><button type="button" onClick={()=>navigate("campaigns")}>Todas las campañas</button><span>Campaña: {campaign.name}</span>{adset && <><button type="button" onClick={()=>navigate("adsets",campaign)}>Ver conjuntos</button><span>Conjunto: {adset.name}</span></>}</div>}
-    <div className="meta-campaigns__filters"><label>Período<select value={period} onChange={e => setPeriod(e.target.value)}><option value="last_7d">Últimos 7 días</option><option value="last_30d">Últimos 30 días</option><option value="this_month">Este mes</option><option value="last_month">Mes anterior</option></select></label><label>Buscar nombre<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nombre de campaña, conjunto o anuncio" /></label><label>Estado<select value={status} onChange={e => setStatus(e.target.value)}><option value="all">Todos</option>{Object.entries(states).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label></div>
+    <div className="meta-campaigns__filters"><label>Período<select value={period} onChange={e => setPeriod(e.target.value)}><option value="last_7d">Últimos 7 días</option><option value="last_30d">Últimos 30 días</option><option value="this_month">Este mes</option><option value="last_month">Mes anterior</option><option value="custom">Elegir fechas</option></select></label>{period === "custom" && <><label>Desde<input type="date" value={since} max={until || undefined} onChange={e=>setSince(e.target.value)}/></label><label>Hasta<input type="date" value={until} min={since || undefined} onChange={e=>setUntil(e.target.value)}/></label></>}<label>Buscar nombre<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Nombre de campaña, conjunto o anuncio" /></label><label>Estado<select value={status} onChange={e => setStatus(e.target.value)}><option value="all">Todos</option><option value="active">Activas</option><option value="inactive">Inactivas</option></select></label></div>
+    {!validRange && <p role="status">Selecciona la fecha inicial y final del período. La fecha final debe ser igual o posterior a la inicial.</p>}
     {error && <p role="alert">{error}</p>}
     {loading && <p role="status">Consultando {labels[level].toLocaleLowerCase()} de Meta…</p>}
-    {data && <><div className="meta-campaigns__metrics">{[["Gasto", money(data.summary?.spend)], ["Alcance", number(data.summary?.reach)], ["Impresiones", number(data.summary?.impressions)], ["Clics", number(data.summary?.clicks)], ["CTR", data.summary?.ctr == null ? "—" : `${number(data.summary.ctr)} %`], ["Costo por clic", money(data.summary?.cpc)]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="meta-campaigns__note">Totales de la cuenta para el período seleccionado. El alcance corresponde a personas únicas según Meta; los clics incluyen todos los clics del anuncio. Zona horaria: {data.account.timezone}. Moneda: {data.account.currency}.</p>
+    {data && <><div className="meta-campaigns__metrics">{[["Gasto", money(data.summary?.spend)], ["Alcance", number(data.summary?.reach)], ["Impresiones", number(data.summary?.impressions)], ["Clics", number(data.summary?.clicks)], ["CTR", data.summary?.ctr == null ? "—" : `${number(data.summary.ctr)} %`], ["Costo por clic", money(data.summary?.cpc)]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="meta-campaigns__note">Totales de la cuenta para el período seleccionado (todos los estados). El filtro de estado se aplica a la tabla; inactivas incluye pausadas y otros estados distintos de activa. El alcance corresponde a personas únicas según Meta; los clics incluyen todos los clics del anuncio. Zona horaria: {data.account.timezone}. Moneda: {data.account.currency}.</p>
     <div className="meta-campaigns__toolbar"><div><Search size={16}/><span>{labels[level]}{campaign ? ` de ${campaign.name}` : ' de la cuenta'}</span></div><label>Columnas<select value={columns} onChange={e=>setColumns(e.target.value)}><option value="performance">Rendimiento</option><option value="clicks">Rendimiento y clics</option></select></label><button type="button" className="button button--ghost" disabled={loading} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16}/>Actualizar tabla</button><button type="button" className="button button--ghost" disabled={!rows.length||exporting} onClick={exportRows}><Download size={16}/>{exporting?'Exportando…':'Exportar vista'}</button></div>
     <div className="meta-campaigns__table" tabIndex="0" aria-label={`Métricas de ${labels[level]}`}><table><thead><tr><th><button type="button" onClick={()=>setSort(s=>({key:'name',direction:s.key==='name'?-s.direction:1}))}>{level==='campaigns'?'Campaña':level==='adsets'?'Conjunto de anuncios':'Anuncio'} ↕</button></th><th>Entrega</th><th>{level==='campaigns'?'Objetivo':'Campaña / conjunto'}</th>{tableColumns.map(c=><th key={c.key}>{['budget','end'].includes(c.key)?c.label:<button type="button" onClick={()=>setSort(s=>({key:c.key,direction:s.key===c.key?-s.direction:-1}))}>{c.label} {sort.key===c.key?(sort.direction===1?'↑':'↓'):'↕'}</button>}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.id} data-selected={detail?.id===row.id}><td><button type="button" className="meta-campaigns__name" onClick={()=>setDetail(row)}>{row.name}</button><small>ID: {row.id}</small><div className="meta-campaigns__actions"><button type="button" onClick={()=>setDetail(row)}>Ver detalle</button>{level!=='ads'&&<button type="button" onClick={()=>level==='campaigns'?navigate('adsets',row):navigate('ads',row.campaign||campaign,row)}>{level==='campaigns'?'Ver conjuntos':'Ver anuncios'}</button>}</div></td><td><span className="meta-campaigns__state" data-state={row.status}>{states[row.status]||row.status||'Sin informar'}</span>{!row.metrics&&<small>Sin métricas en este período</small>}</td><td>{level==='campaigns'?(objectives[row.objective]||row.objective||'—'):<>{row.campaign?.name||'—'}<small>{row.adset?.name}</small></>}</td>{tableColumns.map(c=><td key={c.key}>{c.value(row)}</td>)}</tr>)}</tbody></table></div>
     <p className="meta-campaigns__note">Ordenación, búsqueda y exportación sobre los registros cargados. Carga las siguientes páginas para incluir más resultados. Las métricas no disponibles se muestran con —.</p>
@@ -73,6 +79,6 @@ function MetaHighResPreview({adId}) {
   const [result,setResult]=useState(null),[error,setError]=useState('');
   useEffect(()=>{let active=true;api(`/marketing/meta-ad-preview?adId=${encodeURIComponent(adId)}`).then(data=>{if(active)setResult(data);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[adId]);
   if(error)return <p role="status">{error}</p>;
-  if(!result)return <p role="status">Consultando imagen de mayor resolución…</p>;
-  return result.images.length?<div className="meta-detail-gallery">{result.images.map((url,i)=><figure key={url}><MetaAdImage url={url} name="Vista previa de Meta" index={i}/><figcaption>Vista previa proporcionada por Meta, sin ampliar por encima de su resolución original.</figcaption></figure>)}</div>:<p>Meta no proporcionó una imagen para este anuncio.</p>;
+  if(!result)return <p role="status">Consultando imágenes y videos del anuncio…</p>;
+  return result.images.length||result.videos?.length?<div className="meta-detail-gallery">{result.videos?.map(video=><SocialVideoPreview key={video.id} {...video} provider="facebook"/>)}{result.images.map((url,i)=><figure key={url}><MetaAdImage url={url} name="Vista previa de Meta" index={i}/><figcaption>Imagen proporcionada por Meta.</figcaption></figure>)}</div>:<p>Meta no proporcionó imágenes ni videos para este anuncio.</p>;
 }
