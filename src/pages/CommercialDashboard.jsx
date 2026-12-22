@@ -84,6 +84,11 @@ export default function CommercialDashboard({ user, embedded = false, renderSect
   const campaignMonth=["02","07","12"].includes(today.slice(5,7));
   const filterStores=data.stores.filter(store=>(isGeneral || coreClusterIds.has(Number(store.cluster_id)))&&store.estado==="activo");
   const activeStores=filterStores.filter(store=>includesStore(store.id));
+  const selectedStore = showAttendance ? activeStores.find(store => String(store.id) === String(selectedStoreId)) : null;
+  const selectedCluster = selectedStore ? data.zones.find(cluster => String(cluster.id) === String(selectedStore.cluster_id)) : null;
+  const storesCardLabel = selectedStore ? selectedCluster ? clusterLabel(selectedCluster.codigo || selectedCluster.nombre) : "Clúster sin asignar" : "Tiendas activas";
+  const storesCardDetail = selectedStore ? selectedStore.nombre : scopeLabel;
+
   const storePersonnel=filterStores.map(store=>{
     const counts=personnelByStore.get(Number(store.id))||{active:0,total:0};
     const base=Number(store.cant_colaboradores_normal)||null;
@@ -94,7 +99,7 @@ export default function CommercialDashboard({ user, embedded = false, renderSect
   const scopedPersonnel=storePersonnel.filter(store=>includesStore(store.id));
   const sections = {
     overview: <div className="manager-summary-group">
-      <section className="store-dashboard-personnel-kpis"><CommercialKpi icon={Building2} label="Tiendas activas" value={activeStores.length} detail={scopeLabel}/><CommercialKpi icon={Users} label="Equipo activo" value={personnel===null?"—":scopedPersonnel.reduce((total,store)=>total+store.active,0)} detail={personnel===null?"Cargando dotación":"Colaboradores de tienda"}/></section>
+      <section className="store-dashboard-personnel-kpis"><CommercialKpi icon={Building2} label={storesCardLabel} value={activeStores.length} detail={storesCardDetail}/><CommercialKpi icon={Users} label="Equipo activo" value={personnel===null?"—":scopedPersonnel.reduce((total,store)=>total+store.active,0)} detail={personnel===null?"Cargando dotación":"Colaboradores de tienda"}/></section>
 </div>,
     personnel: <div className="manager-summary-group">
       {isZonal && embedded && <ZonalOperationalPanels ranges={ranges} storeIds={storeScope || []} showAttendance={allAccessibleStores} />}
