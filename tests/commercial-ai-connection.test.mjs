@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {resolveCommercialAiKey} from '../netlify/lib/commercial-ai-connection.js';import {encryptMetaToken} from '../netlify/lib/meta-connection.js';
+const db=result=>({from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>result})})})});
+test('la clave compartida se descifra en el servidor y prevalece sobre una variable anterior',async()=>{assert.equal(await resolveCommercialAiKey(db({data:{key_encrypted:encryptMetaToken('private-key','secret')}}),'secret',{GROQ_API_KEY:'old'}),'private-key');});
+test('sin conexion guardada conserva configuracion existente y distingue corrupcion de ausencia',async()=>{assert.equal(await resolveCommercialAiKey(db({data:null}),'secret',{GROQ_API_KEY:'existing'}),'existing');assert.equal(await resolveCommercialAiKey(db({data:null}),'secret',{}),null);await assert.rejects(resolveCommercialAiKey(db({data:{key_encrypted:'bad'}}),'secret',{}),/No se pudo abrir/);});

@@ -5291,8 +5291,16 @@ export class CommercialDashboardController implements OnInit {
         { role: 'user', content: `MODO CONSEJO POR BLOQUE. Sección: ${section}. Usa exclusivamente los indicadores entregados y no pidas aclaraciones. Responde en dos puntos breves y específicos: RECOMENDACIÓN (qué hacer y con qué indicador se sustenta) y PRÓXIMO PASO (acción concreta). No incluyas HALLAZGO ni LECTURA. Si un dato no existe, omítelo.` },
       ], this.sectionAdviceContext(id, section));
       this.sectionAdvices.update(items => ({ ...items, [id]: { text: this.formatSectionAdvice(text), loading: false, error: false } }));
-    } catch {
-      this.sectionAdvices.update(items => ({ ...items, [id]: { text: 'El consejo no está disponible en este momento. Los indicadores del bloque permanecen visibles.', loading: false, error: true } }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const knownErrors: Record<string, string> = {
+        'El asistente comercial aún no está configurado.': 'El asistente de IA no está configurado en este servidor. Solicita a Sistemas configurar la conexión con Groq.',
+        'El consejo IA no corresponde a tu rol.': 'Tu rol no tiene permiso para consultar consejos de IA.',
+        'El asistente de IA está desactivado en esta instalación.': 'El asistente de IA está desactivado en esta instalación.',
+        'La IA no está disponible en este momento.': 'El proveedor de IA no está disponible en este momento. Inténtalo de nuevo más tarde.',
+      };
+      const text = knownErrors[message] || 'No se pudo obtener el consejo. Inténtalo de nuevo; si persiste, solicita a Sistemas revisar la conexión de IA.';
+      this.sectionAdvices.update(items => ({ ...items, [id]: { text, loading: false, error: true } }));
     }
   }
   closeExpandedChart(): void {

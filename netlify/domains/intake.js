@@ -1,3 +1,4 @@
+import {resolveCommercialAiKey} from '../lib/commercial-ai-connection.js';
 export function createIntakeDomain({
   bodyOf, COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
   commercialAssistantMessages, commercialBatchCutoffPath, commercialBatchPath, commercialBatchSources,
@@ -332,10 +333,10 @@ export function createIntakeDomain({
 
   async function commercialAssistantChat(event, sessionUser) {
     const access = await currentCommercialAccess(sessionUser);
-    if (!["gerente_comercial", "jefe_comercial", "jefe_zonal", "coach"].includes(access.role)) {
+    if (!["gerencia_general", "gerente_comercial", "jefe_comercial", "jefe_zonal", "coach"].includes(access.role)) {
       throw httpError("El consejo IA no corresponde a tu rol.", 403);
     }
-    const key = process.env.GROQ_API_KEY;
+    const key = await resolveCommercialAiKey(supabase,jwtSecret());
     if (!key) throw httpError("El asistente comercial aún no está configurado.", 503);
     const input = bodyOf(event);
     const messages = (Array.isArray(input.messages) ? input.messages : []).slice(-12)
@@ -371,7 +372,7 @@ export function createIntakeDomain({
     if (!["gerente_comercial", "jefe_comercial", "jefe_zonal", "coach"].includes(access.role)) {
       throw httpError("La transcripción IA no corresponde a tu rol.", 403);
     }
-    const key = process.env.GROQ_API_KEY;
+    const key = await resolveCommercialAiKey(supabase,jwtSecret());
     if (!key) throw httpError("La transcripción comercial aún no está configurada.", 503);
     const input = bodyOf(event);
     const data = typeof input.audioBase64 === "string" ? Buffer.from(input.audioBase64, "base64") : Buffer.alloc(0);

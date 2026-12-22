@@ -11,6 +11,7 @@ const context = JSON.stringify({
 test('el consejo fija rol y alcance desde el servidor, no desde el contexto', () => {
   for (const [role, scopeType, scopeValue, expected] of [
     ['gerente_comercial', 'all', null, 'gerencia comercial'],
+    ['gerencia_general', 'all', null, 'gerencia general'],
     ['jefe_zonal', 'cluster', 'A', 'clúster A'],
     ['jefe_tienda', 'store', 'AYA', 'tienda AYA'],
     ['coach', 'all', null, 'coach comercial'],
