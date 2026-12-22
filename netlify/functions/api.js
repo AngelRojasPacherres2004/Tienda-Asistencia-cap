@@ -814,7 +814,7 @@ export async function handler(event) {
       catch(error) { throw httpError(error.message || 'No se pudo validar la conexión con Facebook.',error.status===400?400:502); }
       let campaignWarning='';try{await fetchMetaCampaigns({...meta,token});}catch{campaignWarning='Facebook funciona, pero Meta Ads requiere revisar los permisos de la cuenta publicitaria.';}
       const updatedAt=new Date().toISOString();
-      const {error}=await supabase.from('marketing_meta_connection').upsert({id:true,token_encrypted:encryptMetaToken(token,jwtSecret()),updated_at:updatedAt,updated_by:user.id});
+      const {error}=await supabase.from('marketing_meta_connection').upsert({id:true,token_encrypted:encryptMetaToken(token,jwtSecret()),page_id:meta.pageId,ad_account_id:meta.accountId||null,updated_at:updatedAt,updated_by:user.id});
       if(error)throw httpError('No se pudo guardar la conexión con Meta.',503);
       return json(200,{configured:true,updatedAt,page:facebook.page,campaignWarning});
     }

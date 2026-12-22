@@ -18,6 +18,7 @@ export async function fetchFacebookInsights(url, secretKey, request = fetch, met
       fetchedAt: new Date().toISOString(),
     };
   }
+  if (meta.token && !/^\d+$/.test(meta.pageId || "")) throw new Error("Falta configurar la página de Facebook en la conexión de Marketing.");
   if (!url || !secretKey) throw new Error("Falta configurar la conexión con Supabase.");
   const endpoint = `${url.replace(/\/$/, "")}/functions/v1/facebook-insights`;
   const response = await request(endpoint, {

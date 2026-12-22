@@ -8,7 +8,7 @@ export function decryptMetaToken(value,secret) {
   return cipher.update(Buffer.from(content,'base64'),'binary','utf8')+cipher.final('utf8');
 }
 export async function resolveMetaConnection(db,secret,env=process.env) {
-  const {data,error}=await db.from('marketing_meta_connection').select('token_encrypted,updated_at').eq('id',true).maybeSingle();
+  const {data,error}=await db.from('marketing_meta_connection').select('*').eq('id',true).maybeSingle();
   if(error && !['42P01','PGRST205'].includes(error.code))throw new Error('No se pudo consultar la conexión con Meta.');
-  return {token:data?decryptMetaToken(data.token_encrypted,secret):env.META_ACCESS_TOKEN,pageId:env.META_PAGE_ID,accountId:env.META_AD_ACCOUNT_ID,updatedAt:data?.updated_at||null};
+  return {token:data?decryptMetaToken(data.token_encrypted,secret):env.META_ACCESS_TOKEN,pageId:data?.page_id||env.META_PAGE_ID,accountId:data?.ad_account_id||env.META_AD_ACCOUNT_ID,updatedAt:data?.updated_at||null};
 }
