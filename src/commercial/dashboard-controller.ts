@@ -1483,7 +1483,7 @@ export class CommercialDashboardController implements OnInit {
         { label: this.annualVariationLabel(), title: `Compara con ${this.annualPreviousContextLabel()}`, value: this.trend(metrics.annualGrowth), valueClass: (metrics.annualGrowth || 0) >= 0 ? 'positive' : 'negative' },
       ],
       monthlyRows: [
-        { label: `META ${monthlyContext}`, value: this.money(metrics.monthTarget, true) },
+        { label: `META ${monthlyContext}`, value: this.truncatedGoalMoney(metrics.monthTarget) },
         { label: `REAL ${monthlyContext}`, value: this.money(metrics.monthNet, true) },
         { label: 'CUMPL. META', value: this.percent(metrics.monthlyPct) },
         { label: this.monthlyVariationLabel(), value: this.trend(metrics.monthVariation), valueClass: (metrics.monthVariation || 0) >= 0 ? 'positive' : 'negative' },
@@ -5704,7 +5704,7 @@ export class CommercialDashboardController implements OnInit {
     return dashboardMoneyFormat.format(value);
   }
   truncatedGoalMoney(value: number): string {
-    // Truncar en céntimos evita que el formato compacto redondee hacia arriba.
+    // Mantener el mismo formato compacto en la tarjeta Meta y su cumplimiento mensual.
     const cents = Math.round(Math.abs(value) * 100);
     const sign = value < 0 ? '-' : '';
     if (cents >= 100_000_000) return `S/ ${sign}${(Math.floor(cents / 1_000_000) / 100).toFixed(2)} mill.`;

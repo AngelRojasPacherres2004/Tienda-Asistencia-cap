@@ -54,9 +54,9 @@ test('cada uno de los doce meses y su combinación usan solo las metas de ese pe
     assert.ok(Math.abs(s.contextualGoalTarget()-1333.32)<.000001);
   }
 });
-test('la abreviación trunca sin modificar el importe original ni redondear al siguiente millón',()=>{
+test('la meta mantiene el formato compacto sin redondear hacia arriba',()=>{
   const s=fixture('all');
-  assert.equal(s.truncatedGoalMoney(6029429),'S/ 6.02 mill.');
+  assert.equal(s.truncatedGoalMoney(10656605.18),'S/ 10.65 mill.');
   assert.equal(s.truncatedGoalMoney(1999999.99),'S/ 1.99 mill.');
   assert.equal(s.truncatedGoalMoney(679733.7),'S/ 679.7 mil');
   assert.equal(s.truncatedGoalMoney(53699),'S/ 53.6 mil');

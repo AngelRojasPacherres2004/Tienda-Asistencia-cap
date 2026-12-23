@@ -341,11 +341,11 @@
 .meter-gap { background: linear-gradient(90deg,#cf168b,#ef267d); }
 .progress-card small, .growth p, .chart-card p { display: block; margin: 5px 0 0; color: #64748b; font-size: .65rem; font-weight: 700; }
 .summary-card { border: 2px solid #172033; border-radius: 24px; box-shadow: none; }
-.summary-card h2 { text-align: center; }
+.summary-card h2 { text-align: center; font-size: 1.2rem; }
 .summary-card dl { margin: 10px 0 0; }
-.summary-card dl div { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
-.summary-card dt { max-width: 72%; overflow: hidden; color: #475569; font-size: clamp(.57rem,.64vw,.66rem); font-weight: 900; line-height: 1.18; text-overflow: ellipsis; white-space: nowrap; }
-.summary-card dd { margin: 0; font-size: .78rem; font-weight: 900; text-align: right; white-space: nowrap; }
+.summary-card dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 8px 0; }
+.summary-card dt { min-width: 0; color: #475569; font-size: .9rem; font-weight: 900; line-height: 1.35; overflow-wrap: anywhere; }
+.summary-card dd { flex-shrink: 0; margin: 0; font-size: 1.15rem; font-weight: 900; text-align: right; white-space: nowrap; }
 .positive { color: #12823b !important; }
 .negative { color: #d41928 !important; }
 
@@ -447,9 +447,14 @@
 .ticket-modal-content--seller > .kpi-seller-detail { grid-column: 2; grid-row: 1 / 3; }
 [data-react-commercial-module="projection-close-modal"] .ticket-modal-content { grid-template-columns:minmax(0,.9fr) minmax(620px,1.25fr); }
 [data-react-commercial-module="projection-close-modal"] .ticket-modal-content--matrix { grid-template-columns:minmax(0,1fr); }
-[data-react-commercial-module="projection-close-modal"] .ticket-monthly-table table { font-size:10px; }
+[data-react-commercial-module="projection-close-modal"].chart-expanded { inset: 8vh auto auto 50% !important; transform: translateX(-50%); width: min(1100px, 94vw) !important; height: auto !important; max-height: 84vh; overflow: auto; gap: 12px; }
+[data-react-commercial-module="projection-close-modal"] h2 { font-size: 1.3rem; margin: 0; }
+[data-react-commercial-module="projection-close-modal"] .ticket-modal-filters:empty { display: none; }
+[data-react-commercial-module="projection-close-modal"] .kpi-data-note { font-size: .95rem; line-height: 1.5; }
+[data-react-commercial-module="projection-close-modal"] .ticket-modal-content--matrix { flex: 0 0 auto; }
+[data-react-commercial-module="projection-close-modal"] .ticket-monthly-table table { font-size: 1rem; }
 [data-react-commercial-module="projection-close-modal"] .ticket-monthly-table th,
-[data-react-commercial-module="projection-close-modal"] .ticket-monthly-table td { padding:9px 6px; }
+[data-react-commercial-module="projection-close-modal"] .ticket-monthly-table td { padding: 12px 14px; }
 .talent-page .talent-kpis > article,
 .talent-page .talent-card { border-color:#d5deea; background:#fff; box-shadow:0 3px 12px rgba(18,58,140,.08); }
 .talent-page .talent-kpis > article > span,
