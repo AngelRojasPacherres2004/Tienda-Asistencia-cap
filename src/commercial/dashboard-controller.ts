@@ -232,6 +232,10 @@ export class CommercialDashboardController implements OnInit {
   readonly stockInsightsRefreshScope = signal<'all' | 'projection'>('all');
   readonly stockInsightsRefreshError = signal('');
   readonly replenishmentSelectedBrand = signal('');
+  private readonly replenishmentRemoteProducts = signal<ProductRow[]>([]);
+  private readonly replenishmentRemoteLoading = signal(false);
+  private readonly replenishmentRemoteError = signal('');
+  private readonly replenishmentRemoteRetry = signal(0);
   private stockInsightsResolvedCommonKey = '';
   private readonly stockInsightBrands = computed(() => this.stockInsightsData()?.brandRows);
   private readonly stockInsightHealth = computed(() => this.stockInsightsData()?.healthRows);
@@ -1416,7 +1420,7 @@ export class CommercialDashboardController implements OnInit {
     const gap = this.accumulatedGap();
     const goal = this.contextualGoalTarget();
     return { cards: [
-      { label: 'META', className: 'meta-kpi', title: `${goal == null ? 'Sin meta' : this.money(goal)}. Meta del período filtrado.`, value: goal == null ? (this.storeGoalsReady() ? 'Sin meta' : 'Cargando...') : this.truncatedGoalMoney(goal) },
+      { label: this.selectedMonths().length ? `META ${this.selectedMonths().map(month => new Intl.DateTimeFormat('es-PE', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(this.year(), month - 1, 1))).replace('.', '').toUpperCase()).join(' · ')} ${this.year()}` : 'META', className: 'meta-kpi', title: `${goal == null ? 'Sin meta' : this.money(goal)}. Meta del período filtrado.`, value: goal == null ? (this.storeGoalsReady() ? 'Sin meta' : 'Cargando...') : this.truncatedGoalMoney(goal) },
       { label: 'VENTA BRUTA', className: 'gross-kpi', title: `${this.money(metrics.gross)}. Fórmula: venta sugerida × cantidad.`, value: this.money(metrics.gross, true) },
       { label: 'NOTAS DE CRÉDITO', title: `${this.money(metrics.notes)}. Fórmula: notas de crédito.`, value: this.money(metrics.notes, true) },
       { label: 'DESCUENTO TOTAL', title: `${this.money(metrics.discount)}. Fórmula: venta sugerida − venta real.`, value: this.money(metrics.discount, true) },
@@ -1518,7 +1522,7 @@ export class CommercialDashboardController implements OnInit {
       saleCollaborator: this.money(saleCollaborator, true), saleCollaboratorMissing: saleCollaborator == null,
       gender: activeWorkers ? `${this.number(profile.male)} / ${this.number(profile.female)}` : 'N/A',
       genderNote: activeWorkers ? `${profile.unknownGender} sin especificar` : 'Datos no disponibles',
-      averageAge: activeWorkers ? this.number(profile.averageAge, ' años') : 'N/A',
+      averageAge: activeWorkers ? this.number(profile.averageAge == null ? null : Math.round(profile.averageAge), ' años') : 'N/A',
       ageNote: activeWorkers ? `${profile.ageCount} de ${workers.length} con fecha válida` : 'Datos no disponibles',
       birthdayNote: activeWorkers ? `${profile.missingBirthDates} sin fecha válida` : 'Datos no disponibles',
       totalWorkers: activeWorkers ? this.number(workers.length) : 'N/A',
@@ -1822,7 +1826,8 @@ export class CommercialDashboardController implements OnInit {
     loading: this.stockInsightsRefreshing() && this.stockInsightsRefreshScope() === 'all',
     expanded: this.expandedChart() === 'predictive-replenishment',
     selectedBrand: this.replenishmentSelectedBrand(),
-    detailLoading: !!this.replenishmentSelectedBrand() && this.stockDetailLoading() && !this.stockDetailLoaded(),
+    detailLoading: this.cloud.portalEnabled ? this.replenishmentRemoteLoading() : !!this.replenishmentSelectedBrand() && this.stockDetailLoading() && !this.stockDetailLoaded(),
+    detailError: this.replenishmentRemoteError(),
     identifierLabel: 'SERIE / CÓDIGO',
     detailRows: this.replenishmentBrandProducts().map(row => ({
       code: this.productIdentifier(row), product: row.product,
@@ -1837,14 +1842,14 @@ export class CommercialDashboardController implements OnInit {
   }));
 
   onReactReplenishmentAction({ type, value }: { type: string; value?: string | number }): void {
+    if (type === 'retry-brand') { this.replenishmentRemoteRetry.update(n => n + 1); return; }
     if (type === 'expand') {
       this.toggleChartExpansion('predictive-replenishment');
       return;
     }
     if (type !== 'brand' || typeof value !== 'string' || !this.predictiveReplenishmentRows().some(row => row.name === value)) return;
     this.replenishmentSelectedBrand.set(value);
-    if (this.expandedChart() !== 'predictive-replenishment') this.toggleChartExpansion('predictive-replenishment');
-    void this.ensureStockDetail();
+    if (!this.cloud.portalEnabled) void this.ensureStockDetail();
   }
 
   sectionHeadingModel(id: string): Record<string, unknown> {
@@ -3721,11 +3726,11 @@ export class CommercialDashboardController implements OnInit {
   });
   readonly replenishmentBrandProducts = computed(() => {
     const brand = this.replenishmentSelectedBrand();
-    if (!brand || !this.stockDetailLoaded()) return [];
+    if (!brand || (!this.cloud.portalEnabled && !this.stockDetailLoaded())) return [];
     const normalizedBrand = this.normalized(brand);
     const nonSellableRate = Math.min(.95, Math.max(0, .18 + PREDICTIVE_MERMA_PCT / 100));
     const groupedProducts = new Map<string, { productCode: string; product: string; stockUnits: number; demandUnits: number; movementUnits: number }>();
-    for (const row of this.predictiveScopedProducts()) {
+    for (const row of (this.cloud.portalEnabled ? this.replenishmentRemoteProducts() : this.predictiveScopedProducts())) {
       if (this.normalized(row.brand) !== normalizedBrand) continue;
       const key = row.productId || row.productCode || row.product;
       const current = groupedProducts.get(key) || {
@@ -4989,6 +4994,31 @@ export class CommercialDashboardController implements OnInit {
     onCleanup(() => { clearTimeout(timer); controller.abort(); });
   });
 
+  private readonly replenishmentBrandEffect = effect(onCleanup => {
+    if (!this.cloud.portalEnabled || this.page() !== 2) return;
+    const brand = this.replenishmentSelectedBrand();
+    this.replenishmentRemoteRetry();
+    const allowed = new Set(this.cloud.accessProfile()?.allowedStoreIds || []);
+    const stores = this.inventoryStoresIgnoringStoreFilter();
+    const selected = this.storeFilterLocked() ? stores[0]?.storeId : this.predictiveStore();
+    const filters = { brand, storeIds: stores.map(store => store.storeId).filter(id => allowed.has(id) && (selected === 'TODAS' || id === selected)),
+      rubros: this.predictiveRubros(), lines: this.selectedLines(), sublines: this.selectedSublines(),
+      windowDays: PREDICTIVE_WINDOW_DAYS, movementDays: PREDICTIVE_WINDOW_DAYS, healthyDays: PREDICTIVE_HEALTHY_DAYS,
+      overstockDays: PREDICTIVE_OVERSTOCK_DAYS, mermaPct: PREDICTIVE_MERMA_PCT, horizonDays: this.coverageProjectionHorizon() };
+    this.replenishmentRemoteProducts.set([]);
+    this.replenishmentRemoteError.set('');
+    this.replenishmentRemoteLoading.set(false);
+    if (!brand || !filters.storeIds.length) return;
+    const controller = new AbortController();
+    this.replenishmentRemoteLoading.set(true);
+    onCleanup(() => controller.abort());
+    void this.cloud.stockBrandProducts(filters, controller.signal).then(result => {
+      if (!controller.signal.aborted) this.replenishmentRemoteProducts.set(result.products as ProductRow[]);
+    }).catch(error => {
+      if (!controller.signal.aborted) this.replenishmentRemoteError.set(`No se pudieron cargar los productos: ${error instanceof Error ? error.message : error}`);
+    }).finally(() => { if (!controller.signal.aborted) this.replenishmentRemoteLoading.set(false); });
+  });
+
   private readonly projectionStoreEffect = effect(onCleanup => {
     if (!this.cloud.portalEnabled || this.page() !== 2 || !this.stockInsightsActivated()) return;
     const selected = this.projectionStore();
@@ -5033,6 +5063,7 @@ export class CommercialDashboardController implements OnInit {
     this.priceRangeStockEffect.destroy();
     this.stockTransferCalculationEffect.destroy();
     this.stockInsightsEffect.destroy();
+    this.replenishmentBrandEffect.destroy();
     this.projectionStoreEffect.destroy();
     this.sizeSalesEffect.destroy();
     this.growthDailyEffect.destroy();

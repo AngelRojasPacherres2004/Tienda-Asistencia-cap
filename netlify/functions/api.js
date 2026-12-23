@@ -29,7 +29,7 @@ import { parse as parseCookie, serialize as serializeCookie } from "cookie";
 import { commercialAccess, validCommercialPartPath } from "../lib/commercial-access.js";
 import { commercialAssistantMessages } from "../lib/commercial-assistant.js";
 import { createProductCodeLookup } from "../lib/commercial-product-codes.js";
-import { commercialStockInsights } from "../lib/commercial-stock-insights.js";
+import { commercialStockInsights, commercialStockBrandProducts } from "../lib/commercial-stock-insights.js";
 import { createTransferGroupsDomain } from "../lib/transfer-groups.js";
 import { createAuthenticationDomain } from "../domains/authentication.js";
 import { createMarketingDomain } from "../domains/marketing.js";
@@ -769,6 +769,11 @@ export async function handler(event) {
     }
     if (path === "/commercial/manifest" && method === "GET") {
       return json(200, await commercialManifest(user));
+    }
+    if (path === "/commercial/stock-brand-products" && method === "POST") {
+      const access = await currentCommercialAccess(user);
+      const release = await publishedCommercialRelease();
+      return json(200, await commercialStockBrandProducts(supabase, access, release, bodyOf(event)));
     }
     if (path === "/commercial/stock-insights" && method === "POST") {
       const access = await currentCommercialAccess(user);

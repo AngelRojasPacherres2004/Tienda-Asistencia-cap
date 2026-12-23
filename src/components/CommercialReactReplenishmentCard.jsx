@@ -8,9 +8,10 @@ export default function CommercialReactReplenishmentCard({ model, onAction }) {
       <div className="replenishment-matrix-head"><span>MARCA</span><span>PRIORIDAD</span><span>REPOSICIÓN</span><span>COBERTURA</span><span>STOCK VENDIBLE</span></div>
       <div className="replenishment-matrix-body">{model.rows.length ? model.rows.map(row => <button type="button" className={row.selected ? "selected" : ""} key={row.name} onClick={() => onAction({ type: "brand", value: row.name })} aria-pressed={row.selected} title={`Ver productos de ${row.name}`}><strong title={row.name}>{row.name}</strong><span className="status-cell"><i style={{ backgroundColor: row.color }} />{row.priority}</span><span>{row.deficitUnits}</span><span>{row.coverage}</span><span>{row.vendibleUnits}</span></button>) : <p>N/A</p>}</div>
     </div>
-    {model.expanded && <section className="replenishment-products" aria-live="polite" aria-label={`Productos de ${model.selectedBrand || "la marca seleccionada"}`}>
+    {(model.expanded || model.selectedBrand) && <section className="replenishment-products" aria-live="polite" aria-label={`Productos de ${model.selectedBrand || "la marca seleccionada"}`}>
       <h3>{model.selectedBrand ? `PRODUCTOS · ${model.selectedBrand}` : "SELECCIONA UNA MARCA"}</h3>
       {model.detailLoading ? <div className="replenishment-detail-loading"><span className="loader" />Cargando productos…</div>
+        : model.detailError ? <div role="alert"><p>{model.detailError}</p><button type="button" onClick={() => onAction({ type: 'retry-brand' })}>Reintentar productos</button></div>
         : model.detailRows?.length ? <div className="replenishment-products-table"><div className="replenishment-products-head"><span>{model.identifierLabel || "SERIE / CÓDIGO"}</span><span>DESCRIPCIÓN</span><span>COBERTURA</span><span>STOCK VENDIBLE</span></div><div className="replenishment-products-body">{model.detailRows.map(row => <div key={`${row.code}-${row.product}`}><strong title={row.code}>{row.code || "S/C"}</strong><span title={row.product}>{row.product}</span><span>{row.coverage}</span><span>{row.vendibleUnits}</span></div>)}</div></div>
           : <p>{model.selectedBrand ? "No hay productos para los filtros actuales." : "Selecciona una fila para ver sus productos."}</p>}
     </section>}

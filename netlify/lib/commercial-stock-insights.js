@@ -44,6 +44,44 @@ export function stockInsightParams(access, release, input) {
 
 const cache = new Map();
 
+export async function commercialStockBrandProducts(supabase, access, release, input) {
+  const params = stockInsightParams(access, release, input);
+  const brand = typeof input.brand === 'string' ? input.brand.trim() : '';
+  if (!brand || brand.length > 120) throw inputError('Selecciona una marca válida.');
+  const ready = await supabase.from('dashboard_stock_snapshots').select('stock_cutoff').eq('stock_cutoff', params.p_cutoff).eq('status', 'ready').maybeSingle();
+  if (ready.error) throw ready.error;
+  if (!ready.data) throw inputError('El corte de stock aún no está disponible.', 503);
+  const catalog = [];
+  for (let offset = 0; ; offset += 1000) {
+    let query = supabase.from('dashboard_stock_catalog').select('product_id,product_code,product,category,line,subline,brand').eq('stock_cutoff', params.p_cutoff).eq('brand', brand);
+    if (params.p_rubros.length) query = query.in('category', params.p_rubros);
+    if (params.p_lines.length) query = query.in('line', params.p_lines);
+    if (params.p_sublines.length) query = query.in('subline', params.p_sublines);
+    const result = await query.order('product_id').range(offset, offset + 999);
+    if (result.error) throw result.error;
+    catalog.push(...result.data);
+    if (result.data.length < 1000) break;
+  }
+  const products = [];
+  for (let start = 0; start < catalog.length; start += 100) {
+    const batch = catalog.slice(start, start + 100), byId = new Map(batch.map(row => [row.product_id, row]));
+    for (let offset = 0; ; offset += 1000) {
+      const result = await supabase.from('dashboard_stock_metrics').select('store_id,product_id,stock_units,stock_value,units30,units60,units90')
+        .eq('stock_cutoff', params.p_cutoff).in('store_id', params.p_store_ids).in('product_id', batch.map(row => row.product_id))
+        .order('store_id').order('product_id').range(offset, offset + 999);
+      if (result.error) throw result.error;
+      for (const row of result.data) {
+        const item = byId.get(row.product_id);
+        products.push({ storeId: row.store_id, productId: row.product_id, productCode: item.product_code, product: item.product,
+          category: item.category, line: item.line, subline: item.subline, brand: item.brand,
+          stockUnits: row.stock_units, stockValue: row.stock_value, units30: row.units30, units60: row.units60, units90: row.units90 });
+      }
+      if (result.data.length < 1000) break;
+    }
+  }
+  return { products };
+}
+
 export function mergeStockInsights(results) {
   const grouped = keys => {
     const rows = new Map();

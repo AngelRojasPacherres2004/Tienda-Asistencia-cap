@@ -350,6 +350,11 @@ export class CloudDataService {
     });
   }
 
+  async stockBrandProducts(filters: StockInsightFilters & { brand: string }, signal?: AbortSignal): Promise<{ products: unknown[] }> {
+    return this.portalRequest('/commercial/stock-brand-products', { method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(filters) });
+  }
+
   async transferSizeMatrix(signal?: AbortSignal): Promise<unknown> {
     return this.portalRequest('/commercial/store-transfers?view=sizes', { signal });
   }

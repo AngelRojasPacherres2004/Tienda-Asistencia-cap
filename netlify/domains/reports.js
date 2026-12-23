@@ -1,15 +1,17 @@
 import { attendancePersonName } from "../../shared/attendance.js";
+import { populateTrafficWorkbook } from '../../shared/trafficExcel.js';
+import { TRAFFIC_HOURS } from '../../shared/metrics.js';
 export function createReportsDomain({ supabase, httpError, hasStoreScope, applyStoreScope, cleanText, businessDate, isISODate, todayISO, resolveStoreScope, dbError, storeStaffRoles, fetchAllReportPages, normalizedPersonnelFields, humanize, normalizeLaborArea, normalizeDepartureReason, incidentCode, excelSheetName, createExcelWorkbook, styleHeader, excelResponse }) {
   const reportKinds = new Set([
     "personal", "asistencias", "documentos", "incidencias", "reclamaciones", "acciones",
     "requerimientos", "supervisiones", "capacitaciones", "tareas",
-    "amonestaciones", "errores-personal",
+    "amonestaciones", "errores-personal", "trafico",
   ]);
 
   const reportKindsByRole = {
-    jefe_tienda: new Set(["personal", "asistencias", "amonestaciones", "capacitaciones", "documentos", "reclamaciones", "acciones", "requerimientos", "supervisiones"]),
-    asistente_tienda: new Set(["personal", "asistencias", "amonestaciones", "capacitaciones", "documentos", "reclamaciones", "acciones", "requerimientos", "supervisiones"]),
-    jefe_zonal: new Set(["personal", "asistencias", "amonestaciones", "errores-personal", "incidencias", "supervisiones", "capacitaciones", "tareas"]),
+    jefe_tienda: new Set(["personal", "asistencias", "amonestaciones", "capacitaciones", "documentos", "reclamaciones", "acciones", "requerimientos", "supervisiones", "trafico"]),
+    asistente_tienda: new Set(["personal", "asistencias", "amonestaciones", "capacitaciones", "documentos", "reclamaciones", "acciones", "requerimientos", "supervisiones", "trafico"]),
+    jefe_zonal: new Set(["personal", "asistencias", "amonestaciones", "errores-personal", "incidencias", "supervisiones", "capacitaciones", "tareas", "trafico"]),
   };
 
   const reportExcelColumns = {
@@ -68,6 +70,14 @@ export function createReportsDomain({ supabase, httpError, hasStoreScope, applyS
     const query = event.queryStringParameters || {};
     const scope = await resolveStoreScope(user, query.tienda_id);
     let rows = [];
+
+    if (kind === 'trafico') {
+      let request = applyStoreScope(supabase.from('trafico_tienda').select('id,tienda_id,fecha,rango_hora,cantidad,observaciones,tiendas(nombre)'), scope);
+      if (isISODate(query.desde)) request = request.gte('fecha', query.desde);
+      if (isISODate(query.hasta)) request = request.lte('fecha', query.hasta);
+      const data = await fetchAllReportPages(request.order('fecha', { ascending: false }).order('id'));
+      rows = data.map(row => ({ ...row, tienda: row.tiendas?.nombre || '', cantidad: Number(row.cantidad || 0), _fecha: row.fecha }));
+    }
 
     if (kind === "personal") {
       let request = supabase.from("usuarios").select("id,tienda_id,nombres,apellidos,dni,usuario,telefono,sexo,area_laboral,grado_academico,ciclo_semestre,carrera,fecha_nacimiento,mes_cumpleanos,estado_civil,numero_hijos,direccion,distrito,nacionalidad,regimen_jornada,rol,estado,fecha_ingreso,fecha_salida,motivo_salida,tiendas!usuarios_tienda_id_fkey(nombre)").in("rol", storeStaffRoles).order("nombres");
@@ -212,7 +222,27 @@ export function createReportsDomain({ supabase, httpError, hasStoreScope, applyS
   }
 
   async function exportReportExcel(event, user, kind) {
+    if (kind === 'trafico') {
+      const query = event.queryStringParameters || {};
+      const days = (Date.parse(query.hasta) - Date.parse(query.desde)) / 86400000 + 1;
+      if (!isISODate(query.desde) || !isISODate(query.hasta) || !Number.isFinite(days) || days < 1 || days > 366) {
+        throw httpError('Selecciona Desde y Hasta, con un período de hasta 366 días.', 400);
+      }
+    }
     const rows=await getReportRows(event,user,kind); const workbook=await createExcelWorkbook(); workbook.creator="Asiste"; workbook.created=new Date();
+    if (kind === 'trafico') {
+      const query = event.queryStringParameters || {};
+      const dates = [...new Set(rows.map(row => row.fecha))].sort();
+      if (isISODate(query.desde) && isISODate(query.hasta)) {
+        const first = new Date(`${query.desde}T00:00:00Z`), last = new Date(`${query.hasta}T00:00:00Z`);
+        const days = Math.round((last - first) / 86400000) + 1;
+        if (days < 1 || days > 366) throw httpError('Selecciona un período de hasta 366 días para la matriz.', 400);
+        dates.splice(0, dates.length, ...Array.from({ length: days }, (_, index) => new Date(first.getTime() + index * 86400000).toISOString().slice(0, 10)));
+      }
+      populateTrafficWorkbook(workbook, { records: rows, dates, hours: TRAFFIC_HOURS,
+        scopeName: [query.tienda_id ? 'Tienda seleccionada' : 'Tiendas autorizadas', query.q ? `Búsqueda: ${cleanText(query.q)}` : ''].filter(Boolean).join(' · ') });
+      return excelResponse(workbook, `reporte-trafico-${todayISO()}.xlsx`);
+    }
     if (kind === "personal") { addPersonnelSummary(workbook,rows.filter(person=>person.estado==="activo")); addPersonnelDepartures(workbook,rows); }
     if (kind === "asistencias") addAttendanceSummary(workbook,rows);
     const detail=addReportSheet(workbook,kind,rows);

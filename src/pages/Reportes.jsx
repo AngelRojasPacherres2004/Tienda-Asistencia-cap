@@ -8,6 +8,10 @@ import { EmptyState, Loading, Modal, Notice, PageHeader, Pagination, StatusBadge
 import StorePersonnelReportTable from "../components/StorePersonnelReportTable";
 
 const reportDefinitions = {
+  trafico: {
+    label: 'Tráfico', description: 'Visitantes por fecha, tienda y horario. Excel con resumen, detalle filtrable y matriz con selector de tienda.', icon: UsersRound,
+    columns: [['fecha', 'Fecha', 'date'], ['tienda', 'Tienda'], ['rango_hora', 'Horario'], ['cantidad', 'Visitantes'], ['observaciones', 'Observación']],
+  },
   personal: {
     label: "Personal", description: "Dotación por tienda, ficha laboral y resumen comparable con el registro de personal.", icon: UsersRound,
     columns: [["tienda", "Tienda"], ["nombre", "Nombres y apellidos"], ["dni", "DNI"], ["sexo", "Sexo"], ["rol", "Cargo"], ["area", "Área"], ["jornada", "Jornada"], ["fecha_ingreso", "Fecha de ingreso", "date"], ["estado", "Estado", "status"]],
@@ -69,9 +73,9 @@ const statusOptions = {
 const initialFilters = { q: "", tienda_id: "", desde: "", hasta: "", estado: "" };
 
 const reportKindsByRole = {
-  jefe_tienda: ["personal", "asistencias", "amonestaciones", "capacitaciones"],
-  asistente_tienda: ["personal", "asistencias", "amonestaciones", "capacitaciones"],
-  jefe_zonal: ["personal", "asistencias", "amonestaciones", "errores-personal", "incidencias", "supervisiones", "capacitaciones", "tareas"],
+  jefe_tienda: ["personal", "asistencias", "amonestaciones", "capacitaciones", "trafico"],
+  asistente_tienda: ["personal", "asistencias", "amonestaciones", "capacitaciones", "trafico"],
+  jefe_zonal: ["personal", "asistencias", "amonestaciones", "errores-personal", "incidencias", "supervisiones", "capacitaciones", "tareas", "trafico"],
 };
 
 const pageSize = 8;
@@ -119,6 +123,7 @@ export default function Reportes({ user, initialKind = "personal", allowedKinds 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    if (kind === "trafico") { setRows([]); setLoadError(""); setNotice(null); return () => controller.abort(); }
     const key = `${user?.id || user?.usuario}|${kind}|${query}`;
     const cached = reportCache.get(key);
     setNotice(null);
@@ -146,7 +151,9 @@ export default function Reportes({ user, initialKind = "personal", allowedKinds 
   const exportExcel = async () => {
     setExporting(true); setNotice(null);
     try {
-      await downloadFile(`/api/reportes/${kind}/export.xlsx${query ? `?${query}` : ""}`, `reporte-${kind}-${todayISO()}.xlsx`);
+      const exportQuery = kind === "trafico" ? new URLSearchParams(Object.entries(draft).filter(([, value]) => value)).toString() : query;
+      if (kind === "trafico" && (!draft.desde || !draft.hasta || draft.desde > draft.hasta || (Date.parse(draft.hasta) - Date.parse(draft.desde)) / 86400000 >= 366)) throw new Error("Selecciona Desde y Hasta, con un período de hasta 366 días.");
+      await downloadFile(`/api/reportes/${kind}/export.xlsx${exportQuery ? `?${exportQuery}` : ""}`, `reporte-${kind}-${todayISO()}.xlsx`);
     } catch (error) {
       setNotice({ type: "error", text: error.message });
     } finally {
@@ -157,7 +164,7 @@ export default function Reportes({ user, initialKind = "personal", allowedKinds 
   const currentPageSize = personnelLayout ? 10 : pageSize;
   const pages = Math.max(1, Math.ceil((rows?.length || 0) / currentPageSize));
   const visibleRows = rows?.slice((page - 1) * currentPageSize, page * currentPageSize) || [];
-  const exportButton = <button className="button button--primary" disabled={exporting || !rows} onClick={exportExcel}><Download size={16}/>{exporting ? "Generando…" : "Descargar Excel"}</button>;
+  const exportButton = <button className="button button--primary" disabled={exporting || (kind !== "trafico" && !rows)} onClick={exportExcel}><Download size={16}/>{exporting ? "Generando…" : "Descargar Excel"}</button>;
 
   return <div className={`${embedded ? "embedded-report" : "report-page"}${personnelLayout ? " store-personnel-report" : ""}`}>
     {!embedded && <PageHeader
@@ -171,23 +178,23 @@ export default function Reportes({ user, initialKind = "personal", allowedKinds 
     <section className="panel report-workspace">
       <header className="report-workspace__header">
         <div><h2>{embedded && kind === "personal" ? "Registro de personal" : definition.label}</h2></div>
-        <div className="report-workspace__actions"><strong className="report-count">{rows ? rows.length : "—"} registros</strong>{embedded && exportButton}</div>
+        <div className="report-workspace__actions">{kind !== "trafico" && <strong className="report-count">{rows ? rows.length : "—"} registros</strong>}{embedded && exportButton}</div>
       </header>
       {kind === "asistencias" && <p className="report-method-note">El resumen cuenta únicamente marcas registradas. Una persona sin marca no se considera automáticamente una falta.</p>}
       {rows && kind === "asistencias" && <div className="report-stat-strip">
         {[["Marcas",rows.length],["Asistencias",rows.filter(row=>row.estado==="presente").length],["Tardanzas",rows.filter(row=>row.estado==="tardanza").length],["Faltas registradas",rows.filter(row=>row.estado==="falta").length]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}
       </div>}
 
-      <form className="report-filters" onSubmit={applyFilters}>
-        <label className="report-search"><span>Buscar</span><div><Search size={16}/><input value={draft.q} onChange={(event) => setDraft({ ...draft, q: event.target.value })} placeholder="Código, persona, tienda o detalle"/></div></label>
+      <form className="report-filters" onSubmit={event => { if (kind === "trafico") { event.preventDefault(); void exportExcel(); } else applyFilters(event); }}>
+        {kind !== "trafico" && <label className="report-search"><span>Buscar</span><div><Search size={16}/><input value={draft.q} onChange={(event) => setDraft({ ...draft, q: event.target.value })} placeholder="Código, persona, tienda o detalle"/></div></label>}
         {canSelectStore && <label><span>Tienda</span><select value={draft.tienda_id} onChange={(event) => setDraft({ ...draft, tienda_id: event.target.value })}><option value="">Todas las tiendas</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.nombre}</option>)}</select></label>}
         <label><span>{kind === "personal" ? "Ingreso desde" : "Desde"}</span><input type="date" value={draft.desde} onChange={(event) => setDraft({ ...draft, desde: event.target.value })}/></label>
         <label><span>{kind === "personal" ? "Ingreso hasta" : "Hasta"}</span><input type="date" max={todayISO()} value={draft.hasta} onChange={(event) => setDraft({ ...draft, hasta: event.target.value })}/></label>
         {statusOptions[kind] && <label><span>Estado</span><select value={draft.estado} onChange={(event) => setDraft({ ...draft, estado: event.target.value })}><option value="">Todos los estados</option>{statusOptions[kind].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
-        <div className="report-filter-actions"><button type="button" className="button button--ghost button--small" onClick={clearFilters}>Limpiar filtros</button><button className="button button--primary button--small">Aplicar filtros</button></div>
+        <div className="report-filter-actions"><button type="button" className="button button--ghost button--small" onClick={clearFilters}>Limpiar filtros</button>{kind !== "trafico" && <button className="button button--primary button--small">Aplicar filtros</button>}</div>
       </form>
 
-      {loadError ? <div className="commercial-load-error"><Notice type="error">{loadError}</Notice><button type="button" className="button button--ghost" onClick={() => setLoadAttempt((value) => value + 1)}>Reintentar</button></div> : !rows ? <Loading label="Preparando reporte…"/> : rows.length ? <>{personnelLayout && kind === "personal" ? <StorePersonnelReportTable rows={visibleRows} onView={setSelected}/> : <div className="report-table-wrap"><table className="report-table"><thead><tr>{definition.columns.map(([key, label]) => <th key={key}>{label}</th>)}<th>Detalle</th></tr></thead><tbody>{visibleRows.map((row, index) => <tr key={row.id ?? `${kind}-${index}`}>{definition.columns.map(([key,, type]) => <td key={key}>{renderValue(row[key], type)}</td>)}<td><button className="report-detail-button" onClick={() => setSelected(row)}>Ver</button></td></tr>)}</tbody></table></div>}<Pagination page={page} pages={pages} onChange={setPage}/></> : <EmptyState icon={Building2} title="Sin resultados" text="No hay registros que coincidan con los filtros seleccionados."/>}
+      {kind === "trafico" ? <p className="report-method-note">Selecciona la tienda y el período y pulsa Descargar Excel. El archivo incluye resumen, detalle filtrable y matriz; no se carga una lista en pantalla.</p> : loadError ? <div className="commercial-load-error"><Notice type="error">{loadError}</Notice><button type="button" className="button button--ghost" onClick={() => setLoadAttempt((value) => value + 1)}>Reintentar</button></div> : !rows ? <Loading label="Preparando reporte…"/> : rows.length ? <>{personnelLayout && kind === "personal" ? <StorePersonnelReportTable rows={visibleRows} onView={setSelected}/> : <div className="report-table-wrap"><table className="report-table"><thead><tr>{definition.columns.map(([key, label]) => <th key={key}>{label}</th>)}<th>Detalle</th></tr></thead><tbody>{visibleRows.map((row, index) => <tr key={row.id ?? `${kind}-${index}`}>{definition.columns.map(([key,, type]) => <td key={key}>{renderValue(row[key], type)}</td>)}<td><button className="report-detail-button" onClick={() => setSelected(row)}>Ver</button></td></tr>)}</tbody></table></div>}<Pagination page={page} pages={pages} onChange={setPage}/></> : <EmptyState icon={Building2} title="Sin resultados" text="No hay registros que coincidan con los filtros seleccionados."/>}
     </section>
 
     <Modal open={!!selected} wide title={`Detalle · ${definition.label}`} subtitle="Información incluida en el reporte" onClose={() => setSelected(null)}>
