@@ -16,7 +16,7 @@ function subject() {
   const s = new exports.Subject();
   Object.assign(s, {
     year: () => 2026, yearOnlyMonthLimit: () => 12, historicalYearStoreIds: () => new Set(['A']),
-    growthDetailMonth: state(12), growthDailyLoading: state(false), growthDailyRetry: () => 0,
+    growthDetailMonth: state(12), growthAccumulated: state(true), growthDailyLoading: state(false), growthDailyRetry: () => 0,
     growthDailyData: state({ key: '2026-12', current: [{ storeId: 'A', date: '2026-12-01', category: 'TEXTIL', net: 100 }, { storeId: 'A', date: '2026-12-01', category: 'HOGAR', net: 999 }, { storeId: 'B', date: '2026-12-01', category: 'TEXTIL', net: 999 }], previous: [{ storeId: 'A', date: '2025-12-01', category: 'TEXTIL', net: 50 }], error: false }),
     data: () => ({ metadata: { salesCutoff: '2026-12-03' } }), expandedChart: () => 'growth-detail',
     categoryMatches: category => category === 'TEXTIL', genderMatches: () => true, lineMatches: () => true, sublineMatches: () => true,
@@ -60,3 +60,5 @@ test('aborting an obsolete month prevents its response from overwriting the new 
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(s.growthDailyData().key, '2026-11');
 });
+test('sin acumular compara únicamente cada mes y conserva acumulado al volver',()=>{const s=subject();s.growthDetailMonth.set(0);s.zoomSalesNet=p=>Math.floor(p/100)===2026?(p%100)*100:(p%100)*50;s.growthAccumulated.set(false);let m=s.growthModalModel();assert.equal(m.rows[1].cells[0].value,200);assert.equal(m.rows[1].cells[1].value,100);assert.equal(m.rows[1].cells[2].value,1);assert.equal(m.headers[1],'Venta 2026');s.growthAccumulated.set(true);m=s.growthModalModel();assert.equal(m.rows[1].cells[0].value,300);assert.equal(m.rows[1].cells[1].value,150);});
+test('sin acumular en un mes muestra días individuales sin inventar días futuros',()=>{const s=subject();s.growthAccumulated.set(false);const m=s.growthModalModel();assert.equal(m.rows[0].cells[0].value,100);assert.equal(m.rows[1].cells[0].value,0);assert.equal(m.rows[3].cells[0].text,'N/A');});

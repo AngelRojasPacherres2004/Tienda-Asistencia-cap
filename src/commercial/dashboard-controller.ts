@@ -363,6 +363,7 @@ export class CommercialDashboardController implements OnInit {
   readonly ticketChartSelectedStores = signal<string[]>([]);
   readonly kpiDetailMonth = signal(0);
   readonly growthDetailMonth = signal(0);
+  readonly growthAccumulated = signal(true);
   private readonly growthDailyRetry = signal(0);
   private readonly growthDailyLoading = signal(false);
   private readonly growthDailyData = signal<{ key: string; current: PriceRangeRow[] | null; previous: PriceRangeRow[] | null; error: boolean }>({ key: '', current: null, previous: null, error: false });
@@ -1550,7 +1551,7 @@ export class CommercialDashboardController implements OnInit {
     note: this.talentKpiModel().birthdayNote,
   }));
 
-  readonly growthCardModel = computed<Record<string, unknown>>(() => ({ option: blackChartText(this.growthOption()) }));
+  readonly growthCardModel = computed<Record<string, unknown>>(() => ({ title: this.growthAccumulated() ? 'TENDENCIA INTERANUAL ACUMULADA VENTAS' : 'TENDENCIA INTERANUAL MENSUAL VENTAS', option: blackChartText(this.growthOption()) }));
   readonly metaVsRealCardModel = computed<Record<string, unknown>>(() => ({
     moduleId: 'meta-vs-real-card', cardClass: 'meta-vs-real', icon: 'comparison', title: 'AVANCE META VS REAL',
     chartId: 'meta-vs-real', label: 'Venta real y meta por mes', ready: this.storeGoalsReady(),
@@ -2111,6 +2112,7 @@ export class CommercialDashboardController implements OnInit {
 
   readonly growthModalModel = computed<Record<string, unknown>>(() => {
     const year = this.year(); const previousYear = year - 1;
+    const accumulated = this.growthAccumulated();
     const months = Array.from({ length: this.yearOnlyMonthLimit(year) }, (_, index) => index + 1);
     const ids = this.historicalYearStoreIds();
     const month = this.growthDetailMonth();
@@ -2121,27 +2123,33 @@ export class CommercialDashboardController implements OnInit {
       currentRows: daily.key === dailyKey && daily.current !== null ? daily.current.filter(matches) : null,
       previousRows: daily.key === dailyKey && daily.previous !== null ? daily.previous.filter(matches) : null }) : [];
     let currentAccumulated = 0; let previousAccumulated = 0;
-    const rows = month ? dailyRows : months.map(month => {
-      currentAccumulated += this.zoomSalesNet(year * 100 + month, ids);
-      previousAccumulated += this.zoomSalesNet(previousYear * 100 + month, ids);
+    const rows = month ? (accumulated ? dailyRows : dailyRows.map((row, index) => {
+      const previous = dailyRows[index - 1];
+      const currentValue = row.current == null || (index > 0 && previous.current == null) ? null : row.current - (previous?.current || 0);
+      const previousValue = row.previous == null || (index > 0 && previous.previous == null) ? null : row.previous - (previous?.previous || 0);
+      return { ...row, current: currentValue, previous: previousValue, variation: previousValue ? currentValue == null ? null : currentValue / previousValue - 1 : null };
+    })) : months.map(month => {
+      currentAccumulated = (accumulated ? currentAccumulated : 0) + this.zoomSalesNet(year * 100 + month, ids);
+      previousAccumulated = (accumulated ? previousAccumulated : 0) + this.zoomSalesNet(previousYear * 100 + month, ids);
       const variation = previousAccumulated ? currentAccumulated / previousAccumulated - 1 : null;
       return { label: this.monthNamesFull[month - 1], current: currentAccumulated, previous: previousAccumulated, variation };
     });
     return {
       moduleId: 'growth-modal', year, years: [year], storeLocked: true, selectedStores: [], stores: [],
+      comparisonMode: accumulated ? 'accumulated' : 'monthly',
       selectedMonth: month, monthOptions: months.map(value => ({ value, label: this.monthNamesFull[value - 1] })),
       loading: !!month && (this.growthDailyLoading() || daily.key !== dailyKey),
       retryGrowth: !!month && daily.key === dailyKey && daily.error,
       dataNote: month ? this.growthDailyLoading() || daily.key !== dailyKey ? 'Cargando ventas diarias de ambos años…'
         : daily.error ? 'No se pudo cargar uno de los años. Sus valores se muestran como N/A; puedes reintentar.'
-        : `Acumulado desde el día 1 de ${this.monthNamesFull[month - 1].toLowerCase()}. Corte de ventas: ${this.data()?.metadata.salesCutoff}. Los días posteriores al corte se muestran como N/A.` : '',
-      allStoresLabel: 'Alcance seleccionado', titleId: 'growth-title', title: 'TENDENCIA INTERANUAL ACUMULADA VENTAS', showYear: false,
+        : `${accumulated ? 'Acumulado desde el día 1' : 'Venta independiente de cada día'} de ${this.monthNamesFull[month - 1].toLowerCase()}. Corte de ventas: ${this.data()?.metadata.salesCutoff}. Los días posteriores al corte se muestran como N/A.` : `Corte: ${this.data()?.metadata.salesCutoff}. ${accumulated ? 'Cada mes suma los anteriores.' : 'Cada mes muestra únicamente sus ventas.'} El último mes puede estar incompleto.`,
+      allStoresLabel: 'Alcance seleccionado', titleId: 'growth-title', title: accumulated ? 'TENDENCIA INTERANUAL ACUMULADA VENTAS' : 'TENDENCIA INTERANUAL SIN ACUMULAR VENTAS', showYear: false,
       closeLabel: 'Cerrar tendencia interanual', chartId: 'growth-expanded',
-      chartLabel: `Venta acumulada ${month ? this.monthNamesFull[month - 1] + ' ' : ''}${year} frente a ${previousYear}`, hasData: rows.some(row => (row.current != null && row.current !== 0) || (row.previous != null && row.previous !== 0)),
-      emptyText: 'No hay ventas comparables para este período.', option: blackChartText(month ? this.growthDailyOption(dailyRows) : this.growthOption()),
+      chartLabel: `${accumulated ? 'Venta acumulada' : 'Venta sin acumular'} ${month ? this.monthNamesFull[month - 1] + ' ' : ''}${year} frente a ${previousYear}`, hasData: rows.some(row => (row.current != null && row.current !== 0) || (row.previous != null && row.previous !== 0)),
+      emptyText: 'No hay ventas comparables para este período.', option: blackChartText(month ? this.growthDailyOption(rows) : this.growthOption()),
       hierarchyFilters: this.zoomHierarchyFilters(), hierarchyFilterKeys: ['category', 'gender', 'line', 'subline'],
-      tableLabel: `Matriz interanual acumulada ${year} vs ${previousYear}`,
-      headers: [month ? 'Día' : 'Mes', `Acum. ${year}`, `Acum. ${previousYear}`, 'Variación'],
+      tableLabel: `Matriz interanual ${accumulated ? 'acumulada' : 'sin acumular'} ${year} vs ${previousYear}`,
+      headers: [month ? 'Día' : 'Mes', `${accumulated ? 'Acum.' : 'Venta'} ${year}`, `${accumulated ? 'Acum.' : 'Venta'} ${previousYear}`, 'Variación'],
       rows: rows.map(row => ({ label: row.label, cells: [
         { value: row.current, text: this.money(row.current) }, { value: row.previous, text: this.money(row.previous) },
         { value: row.variation, text: this.percent(row.variation), className: row.variation != null && row.variation >= 0 ? 'positive' : 'negative' },
@@ -2220,6 +2228,7 @@ export class CommercialDashboardController implements OnInit {
 
   onReactMonthlyModalAction({ type, value }: { type: string; value?: string | number }): void {
     if (type === 'close') this.closeExpandedChart();
+    else if (type === 'growth-mode' && (value === 'accumulated' || value === 'monthly')) this.growthAccumulated.set(value === 'accumulated');
     else if (type === 'growth-month') {
       const month = Number(value);
       if (Number.isInteger(month) && month >= 0 && month <= this.yearOnlyMonthLimit(this.year())) this.growthDetailMonth.set(month);
@@ -4098,7 +4107,7 @@ export class CommercialDashboardController implements OnInit {
     const selectedYear = this.year(); const previousYear = selectedYear - 1; const monthLimit = this.yearOnlyMonthLimit(selectedYear);
     const months = Array.from({ length: monthLimit }, (_, index) => index + 1); const ids = this.historicalYearStoreIds();
     const monthlyValue = (year: number, month: number) => this.zoomSalesNet(year * 100 + month, ids);
-    const accumulate = (values: number[]) => { let total = 0; return values.map(value => total += value); };
+    const accumulate = (values: number[]) => { let total = 0; return this.growthAccumulated() ? values.map(value => total += value) : values; };
     const current = accumulate(months.map(month => monthlyValue(selectedYear, month)));
     const previous = accumulate(months.map(month => monthlyValue(previousYear, month)));
     const variation = current.map((value, index) => previous[index] ? value / previous[index] - 1 : null);
@@ -4107,8 +4116,8 @@ export class CommercialDashboardController implements OnInit {
       tooltip: { trigger: 'axis', axisPointer: { type: 'line' }, confine: true, padding: [5, 7], textStyle: { fontSize: 9 }, position: this.tooltipToRight, formatter: (params: any[]) => {
         const i = params[0]?.dataIndex ?? 0;
         return this.tooltip(MONTHS[months[i] - 1], [
-          { label: `Acumulado ${selectedYear}`, value: this.money(current[i], true) },
-          { label: `Acumulado ${previousYear}`, value: this.money(previous[i], true) },
+          { label: `${this.growthAccumulated() ? 'Acumulado' : 'Venta del mes'} ${selectedYear}`, value: this.money(current[i], true) },
+          { label: `${this.growthAccumulated() ? 'Acumulado' : 'Venta del mes'} ${previousYear}`, value: this.money(previous[i], true) },
           { label: 'Variación interanual', value: variation[i] == null ? 'FALTA INFORMACIÓN' : this.trend(variation[i]) }
         ]);
       } },
@@ -4131,8 +4140,8 @@ export class CommercialDashboardController implements OnInit {
       tooltip: { trigger: 'axis', confine: true, formatter: (params: any[]) => {
         const row = rows[params[0]?.dataIndex ?? 0];
         return row ? this.tooltip(`Día ${row.label}`, [
-          { label: `Acumulado ${year}`, value: this.money(row.current) },
-          { label: `Acumulado ${year - 1}`, value: this.money(row.previous) },
+          { label: `${this.growthAccumulated() ? 'Acumulado' : 'Venta del día'} ${year}`, value: this.money(row.current) },
+          { label: `${this.growthAccumulated() ? 'Acumulado' : 'Venta del día'} ${year - 1}`, value: this.money(row.previous) },
         ]) : '';
       } },
       legend: { data: [String(year), String(year - 1)], top: 0, right: 4 },
