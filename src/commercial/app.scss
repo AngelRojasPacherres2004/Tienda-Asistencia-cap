@@ -333,7 +333,7 @@
 .executive-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
 .progress-card, .summary-card { min-height: 162px; padding: 14px 16px; }
 .split-meter { display: flex; height: 66px; margin-top: 24px; overflow: hidden; border-radius: 5px; background: #e8edf6; }
-.split-meter > div { display: grid; min-width: 72px; place-content: center; padding: 4px 7px; color: #fff; text-align: center; }
+.split-meter > div { display: grid; flex-basis: 0; min-width: 0; place-content: center; padding: 4px 0; overflow: hidden; color: #fff; text-align: center; }
 .split-meter strong { display: block; font-size: 1.05rem; line-height: 1; }
 .split-meter span { display: block; margin-top: 5px; font-size: .63rem; font-weight: 900; white-space: nowrap; }
 .meter-actual { background: linear-gradient(90deg,#2878d0,#123a8c); }

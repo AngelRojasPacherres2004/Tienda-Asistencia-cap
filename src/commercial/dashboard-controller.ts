@@ -1463,30 +1463,30 @@ export class CommercialDashboardController implements OnInit {
     return {
       monthlyContext,
       annual: {
-        actualGrow: Math.max(.12, Math.min(1, advance.annualPct || 0)),
+        actualGrow: Math.max(0, Math.min(1, advance.annualPct || 0)),
         actualPct: this.percent(advance.annualPct), actualValue: this.money(advance.net, true),
-        remainingGrow: Math.max(.12, 1 - Math.min(1, advance.annualPct || 0)),
+        remainingGrow: Math.max(0, 1 - Math.min(1, advance.annualPct || 0)),
         remainingPct: this.percent(advance.annualPct == null ? null : Math.max(0, 1 - advance.annualPct)),
         remainingValue: this.money(advance.annualTarget ? Math.max(0, advance.annualTarget - advance.net) : null, true),
       },
       monthly: {
-        actualGrow: Math.max(.12, Math.min(1, metrics.monthlyPct || 0)),
+        actualGrow: Math.max(0, Math.min(1, metrics.monthlyPct || 0)),
         actualPct: this.percent(metrics.monthlyPct), actualValue: this.money(metrics.monthNet, true),
-        remainingGrow: Math.max(.12, 1 - Math.min(1, metrics.monthlyPct || 0)),
+        remainingGrow: Math.max(0, 1 - Math.min(1, metrics.monthlyPct || 0)),
         remainingPct: metrics.monthlyPct == null ? 'N/A' : this.percent(Math.min(0, metrics.monthlyPct - 1)),
         remainingValue: this.money(metrics.monthTarget ? Math.max(0, metrics.monthTarget - metrics.monthNet) : null, true),
       },
       annualRows: [
-        { label: `META ANUAL ${this.year()}`, value: this.money(metrics.annualTarget, true) },
-        { label: `REAL ${this.annualContextLabel()}`, value: this.money(metrics.net, true) },
-        { label: 'CUMPL. META ANUAL', value: this.percent(metrics.annualPct) },
-        { label: this.annualVariationLabel(), title: `Compara con ${this.annualPreviousContextLabel()}`, value: this.trend(metrics.annualGrowth), valueClass: (metrics.annualGrowth || 0) >= 0 ? 'positive' : 'negative' },
+        { label: `META ANUAL ${this.year()}`, value: this.truncatedGoalMoney(metrics.annualTarget) },
+        { label: `REAL ENE–CORTE ${this.year()}`, title: `Acumulado hasta ${this.data()?.metadata.salesCutoff}`, value: this.money(advance.net, true) },
+        { label: 'CUMPL. META ANUAL', value: this.percent(advance.annualPct) },
+        { label: 'VAR. INTERANUAL ACUMULADA', title: 'Solo comparable con períodos completos; no se compara un mes parcial con uno completo.', value: this.trend(advance.annualGrowth), valueClass: (advance.annualGrowth || 0) >= 0 ? 'positive' : 'negative' },
       ],
       monthlyRows: [
         { label: `META ${monthlyContext}`, value: this.truncatedGoalMoney(metrics.monthTarget) },
         { label: `REAL ${monthlyContext}`, value: this.money(metrics.monthNet, true) },
         { label: 'CUMPL. META', value: this.percent(metrics.monthlyPct) },
-        { label: this.monthlyVariationLabel(), value: this.trend(metrics.monthVariation), valueClass: (metrics.monthVariation || 0) >= 0 ? 'positive' : 'negative' },
+        { label: this.monthlyVariationLabel(), title: 'Si el mes está incompleto, compara el avance al corte con el mes anterior completo; no es una comparación de días equivalentes.', value: this.trend(metrics.monthVariation), valueClass: (metrics.monthVariation || 0) >= 0 ? 'positive' : 'negative' },
       ],
     };
   });
@@ -2650,18 +2650,19 @@ export class CommercialDashboardController implements OnInit {
   // El avance acumulado se lee al mes completo. El selector DÍA sirve para el
   // detalle operativo, pero no altera el cumplimiento oficial de la meta.
   readonly advanceMetrics = computed(() => {
-    const periods = [...this.selectedPeriods()];
+    const cutoff = this.data()?.metadata.salesCutoff || '';
+    const periods = publishedSalesPeriods(this.rangePeriods(this.year() * 100 + 1, this.year() * 100 + 12), cutoff);
     const rows = this.rowsForPeriods(periods, this.filteredStoreIds());
     const net = sum(rows, 'net');
     const targetYtd = this.targetForPeriods(periods);
     const annualTarget = this.targetForPeriods(this.rangePeriods(this.year() * 100 + 1, this.year() * 100 + 12));
-    const previous = [...this.selectedSalesPeriods()].map(period => period - 100);
+    const previous = periods.map(period => period - 100);
     const previousNet = sum(this.rowsForPeriods(previous, this.filteredStoreIds()), 'net');
     return {
       net, targetYtd, annualTarget,
       annualPct: annualTarget ? net / annualTarget : null,
       accumulatedPct: targetYtd ? net / targetYtd : null,
-      annualGrowth: previousNet ? net / previousNet - 1 : null,
+      annualGrowth: previousNet && cutoff >= this.periodEnd(periods.at(-1) || this.year() * 100 + 1) ? net / previousNet - 1 : null,
     };
   });
   readonly projectionTargetPct = computed(() => {
@@ -6445,7 +6446,7 @@ export class CommercialDashboardController implements OnInit {
     return {
       animation: false,
       color: [C.blue, C.gold], tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, padding: [5, 7], textStyle: { fontSize: 9 }, position: this.tooltipToRight, formatter: (p: any[]) => { const i = p[0]?.dataIndex ?? 0; const pct = target[i] ? real[i] / target[i] : null; return this.tooltip(labels[i], [
-        { label: 'Venta neta', value: this.money(real[i], true) }, { label: 'Cuota', value: this.money(target[i], true) }, { label: 'Cumplimiento', value: this.percent(pct) },
+        { label: 'Venta neta', value: this.money(real[i], true) }, { label: 'Cuota', value: this.truncatedGoalMoney(target[i]) }, { label: 'Cumplimiento', value: this.percent(pct) },
         { label: 'Brecha', value: this.money(real[i] - target[i], true) }, { label: 'Unidades', value: this.number(units[i]) }
       ]); } },
       legend: { data: ['VENTA NETA', 'CUOTA'], top: 0, textStyle: { fontSize: 10 } }, grid: { left: 50, right: 18, top: 34, bottom: 38 },

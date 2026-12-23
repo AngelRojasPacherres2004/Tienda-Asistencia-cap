@@ -6,7 +6,7 @@ import { Loading, Notice, PageHeader, SearchInput } from "../components/UI";
 
 const MONTHS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const money = (value) => new Intl.NumberFormat("es-PE", {
-  style: "currency", currency: "PEN", maximumFractionDigits: 0,
+  style: "currency", currency: "PEN", minimumFractionDigits: 2, maximumFractionDigits: 2,
 }).format(Number(value) || 0);
 
 function valuesFor(data, rubro) {
