@@ -1425,9 +1425,9 @@ export class CommercialDashboardController implements OnInit {
       { label: 'VENTA BRUTA', className: 'gross-kpi', title: `${this.money(metrics.gross)}. Fórmula: venta sugerida × cantidad.`, value: this.money(metrics.gross, true) },
       { label: 'NOTAS DE CRÉDITO', title: `${this.money(metrics.notes)}. Fórmula: notas de crédito.`, value: this.money(metrics.notes, true) },
       { label: 'DESCUENTO TOTAL', title: `${this.money(metrics.discount)}. Fórmula: venta sugerida − venta real.`, value: this.money(metrics.discount, true) },
-      { label: 'VENTA NETA', className: 'net-kpi', title: `${this.money(metrics.net)}. Fórmula: bruta − descuentos − NC.`, value: this.money(metrics.net, true) },
-      { label: 'PROYECCIÓN CIERRE', className: 'projection-kpi actionable-kpi', action: 'projection', title: metrics.projectionError || `${this.money(metrics.projectedClose)}. Cierre ${this.selectedMonths().length ? 'de los meses seleccionados' : 'anual'}: venta neta real + promedio histórico proporcional a los días pendientes.`, value: this.money(metrics.projectedClose, true) },
-      { label: 'BRECHA ACUMULADA', className: 'projection-meta-kpi', title: `${this.money(gap)}. Fórmula: cuota − venta neta.`, value: `${gap != null && gap <= 0 ? '▲ ' : '▼ '}${this.money(Math.abs(gap || 0), true)}`, valueClass: (gap || 0) <= 0 ? 'positive' : 'negative' },
+      { label: 'VENTA NETA', className: 'net-kpi', title: `${this.money(metrics.net)}. Fórmula: venta bruta − descuentos − notas de crédito.`, value: this.money(metrics.net, true) },
+      { label: 'VENTA PROYECTADA', className: 'projection-kpi actionable-kpi', action: 'projection', title: metrics.projectionError || `${this.money(metrics.projectedClose)}. Cierre ${this.selectedMonths().length ? 'de los meses seleccionados' : 'anual'}: venta neta real + promedio histórico proporcional a los días pendientes.`, value: this.money(metrics.projectedClose, true) },
+      { label: 'DIFERENCIA CON LA META', className: 'projection-meta-kpi', title: `${this.money(gap)}. Fórmula: meta − venta neta.`, value: `${gap != null && gap <= 0 ? '▲ ' : '▼ '}${this.money(Math.abs(gap || 0), true)}`, valueClass: (gap || 0) <= 0 ? 'positive' : 'negative' },
       { label: 'VENTA PROMEDIO DIARIA', className: 'featured-kpi daily-average-kpi', title: `${this.money(metrics.dailyAverage)}. Fórmula: venta neta ÷ días del período.`, value: this.money(metrics.dailyAverage, true) },
     ] };
   });
@@ -1444,7 +1444,7 @@ export class CommercialDashboardController implements OnInit {
       actions.push({ label: 'TRÁFICO DE LA TIENDA', className: 'ticket-kpi traffic-kpi', title: this.number(traffic) + '. Ingresos registrados en la tienda seleccionada.' + trafficNote, action: format === 'METRO' ? 'trafficMetro' : 'trafficOther', value: this.number(traffic), valueClass: traffic == null ? 'missing' : '' });
     }
     if (!singleStoreContext && (!locked || format === 'METRO')) actions.push({ label: 'TRÁFICO METRO', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficMetro)}. Fórmula: ingresos registrados en METRO.`, action: 'trafficMetro', value: this.number(metrics.trafficMetro), valueClass: metrics.trafficMetro == null ? 'missing' : '' });
-    if (!singleStoreContext && (!locked || format !== 'METRO')) actions.push({ label: 'TRÁFICO OTRAS TDS.', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficOther)}. Fórmula: ingresos registrados en otras tiendas.`, action: 'trafficOther', value: this.number(metrics.trafficOther), valueClass: metrics.trafficOther == null ? 'missing' : '' });
+    if (!singleStoreContext && (!locked || format !== 'METRO')) actions.push({ label: 'TRÁFICO OTRAS TIENDAS', className: 'ticket-kpi traffic-kpi', title: `${this.number(metrics.trafficOther)}. Fórmula: ingresos registrados en otras tiendas.`, action: 'trafficOther', value: this.number(metrics.trafficOther), valueClass: metrics.trafficOther == null ? 'missing' : '' });
     actions.push({ label: 'CONVERSIÓN', className: 'ticket-kpi conversion-kpi', title: `${this.percent(metrics.conversion)}. Fórmula: transacciones ÷ tráfico.` + trafficNote, action: 'conversion', value: this.percent(metrics.conversion), valueClass: metrics.conversion == null ? 'missing' : '' });
     for (const card of actions) if (card.action === 'trafficOther') card.title += trafficNote;
     actions.push({ label: 'TICKET PROMEDIO', className: 'ticket-kpi', title: `${this.money(metrics.ticket)}. Fórmula: venta neta ÷ transacciones.`, action: 'ticket', value: this.money(metrics.ticket), valueClass: '' });
@@ -1454,10 +1454,10 @@ export class CommercialDashboardController implements OnInit {
       saleCollaborator: this.money(metrics.saleCollaborator, true), saleCollaboratorMissing: metrics.saleCollaborator == null,
       saleCollaboratorTitle: `${this.money(metrics.saleCollaborator)}. Fórmula: venta neta ÷ colaboradores.`,
       markup: this.trend(metrics.priceVariation), markupPositive: (metrics.priceVariation || 0) >= 0,
-      markupTitle: `${this.percent(metrics.priceVariation)}. Fórmula: venta real − venta sugerida.`,
+      markupTitle: `${this.percent(metrics.priceVariation)}. Cambio porcentual de la venta real frente a la venta sugerida.`,
       sellThroughStock: metrics.sellThroughStock ? this.number(metrics.sellThroughStock, ' und') : '',
       sellThrough: this.percent(metrics.sellThrough), sellThroughMissing: metrics.sellThrough == null,
-      sellThroughTitle: `${this.percent(metrics.sellThrough)}. Fórmula: unidades vendidas ÷ disponibles.`,
+      sellThroughTitle: `${this.percent(metrics.sellThrough)}. Porcentaje de unidades vendidas respecto al inventario disponible.`,
     };
   });
 
@@ -1483,14 +1483,14 @@ export class CommercialDashboardController implements OnInit {
       },
       annualRows: [
         { label: `META ANUAL ${this.year()}`, value: this.truncatedGoalMoney(metrics.annualTarget) },
-        { label: `REAL ENE–CORTE ${this.year()}`, title: `Acumulado hasta ${this.data()?.metadata.salesCutoff}`, value: this.money(advance.net, true) },
-        { label: 'CUMPL. META ANUAL', value: this.percent(advance.annualPct) },
-        { label: 'VAR. INTERANUAL ACUMULADA', title: 'Solo comparable con períodos completos; no se compara un mes parcial con uno completo.', value: this.trend(advance.annualGrowth), valueClass: (advance.annualGrowth || 0) >= 0 ? 'positive' : 'negative' },
+        { label: `VENTA ACUMULADA ${this.year()}`, title: `Acumulado hasta ${this.data()?.metadata.salesCutoff}`, value: this.money(advance.net, true) },
+        { label: 'CUMPLIMIENTO ANUAL', value: this.percent(advance.annualPct) },
+        { label: 'CAMBIO FRENTE AL AÑO ANTERIOR', title: 'Solo comparable con períodos completos; no se compara un mes parcial con uno completo.', value: this.trend(advance.annualGrowth), valueClass: (advance.annualGrowth || 0) >= 0 ? 'positive' : 'negative' },
       ],
       monthlyRows: [
         { label: `META ${monthlyContext}`, value: this.truncatedGoalMoney(metrics.monthTarget) },
-        { label: `REAL ${monthlyContext}`, value: this.money(metrics.monthNet, true) },
-        { label: 'CUMPL. META', value: this.percent(metrics.monthlyPct) },
+        { label: `VENTA ${monthlyContext}`, value: this.money(metrics.monthNet, true) },
+        { label: 'CUMPLIMIENTO DE META', value: this.percent(metrics.monthlyPct) },
         { label: this.monthlyVariationLabel(), title: 'Si el mes está incompleto, compara el avance al corte con el mes anterior completo; no es una comparación de días equivalentes.', value: this.trend(metrics.monthVariation), valueClass: (metrics.monthVariation || 0) >= 0 ? 'positive' : 'negative' },
       ],
     };
@@ -1551,15 +1551,15 @@ export class CommercialDashboardController implements OnInit {
     note: this.talentKpiModel().birthdayNote,
   }));
 
-  readonly growthCardModel = computed<Record<string, unknown>>(() => ({ title: this.growthAccumulated() ? 'TENDENCIA INTERANUAL ACUMULADA VENTAS' : 'TENDENCIA INTERANUAL MENSUAL VENTAS', option: blackChartText(this.growthOption()) }));
+  readonly growthCardModel = computed<Record<string, unknown>>(() => ({ title: this.growthAccumulated() ? 'VENTAS ACUMULADAS POR AÑO' : 'VENTAS MENSUALES POR AÑO', option: blackChartText(this.growthOption()) }));
   readonly metaVsRealCardModel = computed<Record<string, unknown>>(() => ({
-    moduleId: 'meta-vs-real-card', cardClass: 'meta-vs-real', icon: 'comparison', title: 'AVANCE META VS REAL',
+    moduleId: 'meta-vs-real-card', cardClass: 'meta-vs-real', icon: 'comparison', title: 'VENTA Y META',
     chartId: 'meta-vs-real', label: 'Venta real y meta por mes', ready: this.storeGoalsReady(),
     loadingText: 'Cargando metas…', option: this.storeGoalsReady() ? blackChartText(this.metaVsRealOption()) : null,
     expandable: true, expandLabel: 'Ampliar avance meta versus real', action: 'expand',
   }));
   readonly hourlyCardModel = computed<Record<string, unknown>>(() => ({
-    moduleId: 'hourly-card', cardClass: 'hourly-performance-card', icon: 'trend', title: 'DESEMPEÑO COMERCIAL POR HORA',
+    moduleId: 'hourly-card', cardClass: 'hourly-performance-card', icon: 'trend', title: 'VENTAS POR HORA',
     chartId: 'hourly-performance', label: 'Afluencia de tickets y venta neta por hora', ready: true,
     option: blackChartText(this.hourlyPerformanceOption()),
   }));
@@ -2097,7 +2097,7 @@ export class CommercialDashboardController implements OnInit {
     return {
       moduleId: 'meta-vs-real-modal', year: this.year(), years: [this.year()], storeLocked: true,
       selectedStores: [], stores: [], allStoresLabel: 'Alcance seleccionado', titleId: 'meta-vs-real-title',
-      title: 'AVANCE META VS REAL', closeLabel: 'Cerrar avance meta versus real', chartId: 'meta-vs-real-expanded',
+      title: 'VENTA Y META', closeLabel: 'Cerrar avance meta versus real', chartId: 'meta-vs-real-expanded',
       chartLabel: 'Cuota y venta neta por mes', hasData: rows.some(row => row.target > 0 || row.real !== 0),
       emptyText: 'No existen metas en la base de datos para este alcance.', option: blackChartText(this.metaVsRealOption()),
       hierarchyFilters: this.zoomHierarchyFilters(), hierarchyFilterKeys: ['category', 'gender'],
@@ -2143,7 +2143,7 @@ export class CommercialDashboardController implements OnInit {
       dataNote: month ? this.growthDailyLoading() || daily.key !== dailyKey ? 'Cargando ventas diarias de ambos años…'
         : daily.error ? 'No se pudo cargar uno de los años. Sus valores se muestran como N/A; puedes reintentar.'
         : `${accumulated ? 'Acumulado desde el día 1' : 'Venta independiente de cada día'} de ${this.monthNamesFull[month - 1].toLowerCase()}. Corte de ventas: ${this.data()?.metadata.salesCutoff}. Los días posteriores al corte se muestran como N/A.` : `Corte: ${this.data()?.metadata.salesCutoff}. ${accumulated ? 'Cada mes suma los anteriores.' : 'Cada mes muestra únicamente sus ventas.'} El último mes puede estar incompleto.`,
-      allStoresLabel: 'Alcance seleccionado', titleId: 'growth-title', title: accumulated ? 'TENDENCIA INTERANUAL ACUMULADA VENTAS' : 'TENDENCIA INTERANUAL SIN ACUMULAR VENTAS', showYear: false,
+      allStoresLabel: 'Alcance seleccionado', titleId: 'growth-title', title: accumulated ? 'VENTAS ACUMULADAS POR AÑO' : 'VENTAS MENSUALES POR AÑO', showYear: false,
       closeLabel: 'Cerrar tendencia interanual', chartId: 'growth-expanded',
       chartLabel: `${accumulated ? 'Venta acumulada' : 'Venta sin acumular'} ${month ? this.monthNamesFull[month - 1] + ' ' : ''}${year} frente a ${previousYear}`, hasData: rows.some(row => (row.current != null && row.current !== 0) || (row.previous != null && row.previous !== 0)),
       emptyText: 'No hay ventas comparables para este período.', option: blackChartText(month ? this.growthDailyOption(rows) : this.growthOption()),
@@ -2181,7 +2181,7 @@ export class CommercialDashboardController implements OnInit {
       return { label, periodId, value, net, personnel, units, received };
     });
     const percentMetric = metric === 'markup' || metric === 'sellThrough';
-    const titles: Record<string, string> = { saleM2: 'VENTA × M²', saleCollaborator: 'VENTA × COLABORADOR', markup: 'MARKUP', sellThrough: 'SELL-THROUGH' };
+    const titles: Record<string, string> = { saleM2: 'VENTA POR M²', saleCollaborator: 'VENTA POR PERSONA', markup: 'VARIACIÓN DE PRECIO', sellThrough: 'INVENTARIO VENDIDO' };
     const selectedMonth = this.kpiDetailMonth();
     // No se muestran meses futuros: con el corte de octubre de 2026, la
     // evolución comprende enero–octubre para todos los indicadores.
