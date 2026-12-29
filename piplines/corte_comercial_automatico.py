@@ -38,8 +38,22 @@ def validar(fecha: date) -> None:
             raise RuntimeError(f"{nombre} no llega al corte {corte}.")
     for nombre in ("Ingresos", "Transferencias"):
         fuente = fuentes.get(nombre, {})
-        if fuente.get("status") != "ok" or not fuente.get("dataThrough"):
-            raise RuntimeError(f"{nombre} no está dentro de su frecuencia esperada.")
+        disponible = fuente.get("dataThrough")
+        if not disponible:
+            raise RuntimeError(f"{nombre} no contiene movimientos fechados hasta el corte {esperado}.")
+        try:
+            ultimo = date.fromisoformat(disponible)
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(f"{nombre} contiene una fecha de cobertura inválida.") from error
+        if ultimo > fecha:
+            raise RuntimeError(f"{nombre} contiene una cobertura posterior al corte {esperado}.")
+        # La fecha del último movimiento no prueba cuándo se exportó el Excel.
+        # Puede no haber ingresos o transferencias durante más de una semana.
+        # Conservamos la cobertura real y su advertencia sin inventar actividad.
+        if fuente.get("status") != "ok":
+            print(f"[ADVERTENCIA] {nombre}: último movimiento {disponible}; "
+                  f"{(fecha - ultimo).days} días antes del corte. "
+                  "Se conserva su fecha real; comprueba que el Excel incluya todo el período.")
     stock = fuentes.get("Stock", {}).get("dataThrough")
     if web.get("stockCutoff") != stock:
         raise RuntimeError("La fecha de stock publicada no coincide con su foto real.")

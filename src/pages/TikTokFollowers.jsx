@@ -1,4 +1,5 @@
 import SocialVideoPreview from '../components/SocialVideoPreview';
+import TikTokAds from './TikTokAds';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {RefreshCw,Users,Heart,Video,UserPlus} from 'lucide-react';
 import {api,formatDate} from '../lib/api';
@@ -28,6 +29,7 @@ export default function TikTokFollowers(){
     {error&&<Notice type="error">{error}{data?' Se muestran los datos de la última consulta correcta.':''}</Notice>}
     <div className="tiktok-followers__metrics">{metrics.map(([key,label,Icon])=><div key={key}><Icon size={20} aria-hidden="true"/><span>{label}</span><strong>{!data&&loading?'…':number(data?.profile[key])}</strong></div>)}</div>
     {data&&<p className="tiktok-followers__updated">Última consulta: {formatDate(data.fetchedAt,{hour:'2-digit',minute:'2-digit'})} · Fuente: {data.source}</p>}
+    <TikTokAds/>
     <div className="tiktok-followers__videos-heading"><h3>Videos públicos</h3><p>Más recientes primero. Las métricas de cada video son acumuladas desde su publicación.</p></div>
     {data?.videoError&&<Notice type="error">{data.videoError}</Notice>}
     {!!data?.videos.length&&<><div className="tiktok-followers__table-wrap"><table><thead><tr><th>Video</th><th>Publicado</th><th>Reproducciones</th><th>Me gusta</th><th>Comentarios</th><th>Compartidos</th><th>Detalle</th></tr></thead><tbody>{data.videos.map(video=><tr key={video.id}><td data-label="Video"><div className="tiktok-followers__video">{video.cover?<img src={video.cover} loading="lazy" alt="" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.style.display='none';}}/>:<Video size={24} aria-hidden="true"/>}<span>{video.title||'Video sin título'}</span></div></td><td data-label="Publicado">{video.publishedAt?formatDate(video.publishedAt):'—'}</td><td data-label="Reproducciones">{number(video.views)}</td><td data-label="Me gusta">{number(video.likes)}</td><td data-label="Comentarios">{number(video.comments)}</td><td data-label="Compartidos">{number(video.shares)}</td><td data-label="Detalle"><button className="button button--ghost" type="button" onClick={()=>setDetail(video)}>Ver detalle</button></td></tr>)}</tbody></table></div><div className="tiktok-followers__pagination"><span>{number(data.videos.length)} videos cargados</span>{data.nextCursor&&<button type="button" className="button button--ghost" disabled={loading} onClick={()=>load(data.nextCursor)}>{loading?'Cargando…':'Ver 20 más'}</button>}</div></>}

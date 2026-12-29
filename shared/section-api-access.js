@@ -14,7 +14,9 @@ export function allowsSectionRequest(user, method, path) {
   if (path.startsWith('/systems/batches') || path.startsWith('/systems/uploads')) return has('sistemas');
   if (user.rol === 'marketing' && get && ['/trafico/matriz', '/marketing/attendance'].includes(path)) return has('marketing-inicio') || path === '/marketing/attendance' && has('marketing-asistencia');
   if (path.startsWith('/marketing')) {
-      if(['/marketing/social-overview','/marketing/tiktok-insights','/marketing/tiktok-cover','/marketing/facebook-videos'].includes(path)) return get && has('marketing-seguidores');
+    if(/^\/marketing\/tiktok-ads-reports\/[a-f0-9]{64}\/videos$/.test(path))return has('marketing-seguidores')&&['GET','POST'].includes(method);
+    if(/^\/marketing\/tiktok-ads-reports(?:\/[a-f0-9]{64})?$/.test(path))return has('marketing-seguidores')&&(get||method==='POST'&&path==='/marketing/tiktok-ads-reports');
+      if(['/marketing/social-overview','/marketing/tiktok-insights','/marketing/tiktok-cover','/marketing/tiktok-ads','/marketing/facebook-videos'].includes(path)) return get && has('marketing-seguidores');
     if(path === '/marketing/meta-settings') return ['GET','PUT'].includes(method) && has('marketing-ajustes');
     if (get && path === '/marketing') return [...sections].some(id => id.startsWith('marketing-'));
     if (path === '/marketing/sales') return get && has('marketing-inicio');

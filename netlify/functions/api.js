@@ -1,5 +1,7 @@
 import {fetchMetaSocialOverview} from '../lib/social-overview.js';
 import {fetchTikTokProfile} from '../lib/tiktok-oauth.js';
+import {fetchTikTokAds} from '../lib/tiktok-ads.js';
+import {listTikTokReports,saveTikTokReport,getTikTokReport,tikTokReportVideoLinks,saveTikTokReportVideo} from '../lib/tiktok-ads-reports.js';
 import {fetchFacebookVideoDetails} from '../lib/facebook-video-details.js';
 import {fetchFacebookFollowerHistory} from '../lib/facebook-follower-history.js';
 import {resolveTikTokConnection} from '../lib/tiktok-connection.js';
@@ -842,6 +844,21 @@ export async function handler(event) {
       const connection=await resolveTikTokConnection(supabase,jwtSecret());
       const image=await fetchTikTokCover(connection.accessToken,event.queryStringParameters?.id);
       return {statusCode:200,headers:{'Content-Type':image.type,'Cache-Control':'private, max-age=1800','X-Content-Type-Options':'nosniff'},isBase64Encoded:true,body:image.body};
+    }
+    const tikTokVideoMatch=path.match(/^\/marketing\/tiktok-ads-reports\/([a-f0-9]{64})\/videos$/);
+    if(tikTokVideoMatch&&['GET','POST'].includes(method)){
+      ensureAuth(event,'marketing');
+      return json(200,await (method==='GET'?tikTokReportVideoLinks(supabase,tikTokVideoMatch[1],event.queryStringParameters?.ids):saveTikTokReportVideo(supabase,tikTokVideoMatch[1],bodyOf(event),user.id)));
+    }
+    const tikTokReportMatch=path.match(/^\/marketing\/tiktok-ads-reports(?:\/([a-f0-9]{64}))?$/);
+    if(tikTokReportMatch&&['GET','POST'].includes(method)){
+      ensureAuth(event,'marketing');
+      if(method==='POST'&&!tikTokReportMatch[1])return json(200,await saveTikTokReport(supabase,bodyOf(event),user.id));
+      if(method==='GET')return json(200,await (tikTokReportMatch[1]?getTikTokReport(supabase,tikTokReportMatch[1]):listTikTokReports(supabase)));
+    }
+    if (path === '/marketing/tiktok-ads' && method === 'GET') {
+      ensureAuth(event, 'marketing');
+      return json(200, await fetchTikTokAds(process.env, event.queryStringParameters || {}));
     }
     if (path === '/marketing/tiktok-insights' && method === 'GET') {
       ensureAuth(event,'marketing');

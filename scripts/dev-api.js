@@ -5,6 +5,8 @@ import { loadEnvFile } from "node:process";
 
 // Server-only secrets; never included in frontend bundles or committed to Git.
 if (existsSync(".env.meta.local")) loadEnvFile(".env.meta.local");
+if (existsSync(".env.ai.local")) loadEnvFile(".env.ai.local");
+if (existsSync(".env.tiktok-ads.local")) loadEnvFile(".env.tiktok-ads.local");
 
 // This entry point is local-only; inherited Netlify context must not hide local report files.
 process.env.CONTEXT = "dev";

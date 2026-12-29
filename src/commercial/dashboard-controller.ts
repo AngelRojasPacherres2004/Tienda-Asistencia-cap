@@ -5843,6 +5843,36 @@ export class CommercialDashboardController implements OnInit {
     const selectedYears = [...new Set(years.filter(year => Number.isInteger(year) && year > 0))].sort((a, b) => a - b);
     if (!selectedYears.length) return [];
     const partitionName = (year: number) => legacyFile.replace(/\.json$/i, `-${year}.json`);
+    const published = this.cloud.availableFiles();
+    if (this.cloud.remoteEnabled() && published.length) {
+      const compactSupported = ['sellerPerformance', 'monthlyBrand', 'monthlySubline', 'monthlyPriceRange'].includes(key);
+      let legacy: Promise<Record<string, T[]>> | undefined;
+      const payloads = await Promise.all(selectedYears.map(async year => {
+        signal?.throwIfAborted();
+        const compact = legacyFile.replace(/\.json$/i, `-compact-${year}.json`);
+        // El manifiesto ya está limitado a la cuenta. No se solicitan archivos
+        // retirados ni se oculta un error real de descarga con otro 404.
+        if (compactSupported && published.includes(compact)) {
+          const payload = await this.loadDetail<Record<string, CompactRows>>(compact, signal);
+          return decodeCompactRows<T>(payload[key], signal);
+        }
+        if (published.includes(partitionName(year))) {
+          const payload = await this.loadDetail<Record<string, T[]>>(partitionName(year), signal);
+          if (!Array.isArray(payload[key])) throw new Error(`Detalle inválido en ${partitionName(year)}.`);
+          return payload[key];
+        }
+        if (published.includes(legacyFile)) {
+          legacy ??= this.loadDetail<Record<string, T[]>>(legacyFile, signal);
+          const payload = await legacy;
+          if (!Array.isArray(payload[key])) throw new Error(`Detalle inválido en ${legacyFile}.`);
+          return payload[key].filter(row => Math.floor(Number(row.periodId) / 100) === year);
+        }
+        throw new Error(`No hay detalle publicado para el año ${year} en este alcance.`);
+      }));
+      signal?.throwIfAborted();
+      onProgress?.(100);
+      return payloads.flat();
+    }
     if (['sellerPerformance', 'monthlyBrand', 'monthlySubline', 'monthlyPriceRange'].includes(key)) {
       try {
         const payloads = await Promise.all(selectedYears.map(year => this.loadDetail<Record<string, CompactRows>>(
@@ -5960,7 +5990,9 @@ export class CommercialDashboardController implements OnInit {
     this.priceRangeDetailAbort = controller;
     const signal = controller.signal;
     const generation = this.priceRangeDetailGeneration;
-    const years = [...new Set([this.year(), this.effectivePriceRangeComparisonYear()])];
+    const publishedYears = this.data()?.metadata.years || [];
+    const years = [...new Set([this.year(), this.effectivePriceRangeComparisonYear()])]
+      .filter(year => year === this.year() || publishedYears.includes(year));
     const hierarchyActive = this.selectedCategories().length > 0 || this.selectedLines().length > 0 || this.selectedSublines().length > 0;
     const categoryOnly = this.selectedCategories().length > 0 && !this.selectedLines().length && !this.selectedSublines().length;
     this.priceRangeDetailPromise = (async () => {

@@ -57,9 +57,50 @@ def filtro_pies_rms(source: str) -> str:
     ]
     if source == "ventas":
         footer_rules.append(f"upper({_texto_sql('PROVEEDOR')}) LIKE 'NRO DE VENTA%'")
+        # Algunas exportaciones RMS terminan con cuatro totales sin rótulo:
+        # cantidad de líneas, suma de precios sugeridos, reales e importe.
+        # Están desplazados a A:D; no son una venta ni una fecha Excel.
+        # Exigir que TODO el resto del detalle esté vacío evita descartar
+        # ventas reales por tener una fecha o un código mal escrito.
+        summary_numbers = [
+            f"try_cast({_texto_sql(name)} AS DOUBLE) >= 0"
+            for name in ("TIENDA", "CODIGO NISSEI", "PROVEEDOR")
+        ]
+        empty_detail = [
+            f"coalesce({_texto_sql(name)}, '') = ''"
+            for name in (
+                "NRO VTA", "LOTE", "RUBRO", "LINEA", "SUB LINEA", "MARCA",
+                "MODELO", "DESCRIPCION", "CLIENTE", "TEMPORADA", "CANT",
+                "PRECIO SUGERIDO", "PRECIO REAL", "TOTAL VENTA", "TIPO  DOCUM",
+                "ESTADO", "NRO.DOC", "DESC3", "SIZE", "COLOR", "EST TRABAJO",
+                "MES", "AÑO", "VENDEDOR", "MONEDA", "TTTT",
+            )
+        ]
+        footer_rules.append("(" + " AND ".join([
+            f"regexp_full_match({date_text}, '[1-9][0-9]*')",
+            *summary_numbers,
+            *empty_detail,
+        ]) + ")")
     elif source == "transferencias":
         footer_rules.append(f"upper({_texto_sql('SERIE Y NRO GUIA')}) LIKE 'TOTAL%'")
-    return "NOT (" + " OR ".join(footer_rules) + ")"
+        footer_rules.append(f"upper({_texto_sql('F.CREACION')}) LIKE 'P%GINA%'")
+        footer_rules.append(
+            f"(coalesce({date_text}, '') = '' "
+            f"AND upper({_texto_sql('F.CREACION')}) = 'VARIOS' "
+            f"AND upper({_texto_sql('DESCRIPCION')}) LIKE 'TOTAL%' "
+            f"AND coalesce({_texto_sql('TDA ORIGEN')}, '') = '' "
+            f"AND coalesce({_texto_sql('TDA DESTINO')}, '') = '' "
+            f"AND coalesce({_texto_sql('CODIGO NISSEI')}, '') = '')"
+        )
+    elif source == "ingresos":
+        footer_rules.append(
+            f"(coalesce({date_text}, '') = '' "
+            f"AND coalesce({_texto_sql('TIENDA')}, '') = '' "
+            f"AND coalesce({_texto_sql('CODIGO NISSEI')}, '') = '' "
+            f"AND (upper({_texto_sql('MODELO')}) LIKE 'TOTAL%' "
+            f"OR upper({_texto_sql('DESCRIPCION')}) LIKE 'TOTAL%'))"
+        )
+    return "NOT coalesce((" + " OR ".join(footer_rules) + "), false)"
 
 
 def limpiar_pies_rms(raw_path: Path, destination: Path, source: str) -> dict[str, int]:
@@ -188,10 +229,7 @@ def validar_corte_parquet(path: Path, source: str, cutoff: date) -> dict[str, ob
                  count(*) FILTER (WHERE row_date < ?) AS dates_before_period,
                  count(*) FILTER (WHERE row_date > ?) AS dates_after_cutoff,
                  count(*) FILTER (
-                   WHERE row_date IS NULL AND raw_date <> ''
-                     AND upper(raw_date) NOT LIKE 'P%GINA%'
-                     AND upper(raw_date) NOT LIKE 'TOTAL%'
-                     AND upper(raw_date) <> 'VARIOS'
+                   WHERE row_date IS NULL
                  ) AS invalid_dates
           FROM parsed
         """

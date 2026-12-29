@@ -43,7 +43,7 @@ CAPA1_TEMP = WORK_TEMP_DIR / "Fact_Ingresos_temporal.parquet"
 CAPA2_FINAL = WORK_INTERMEDIATE_DIR / "FactIngresosLimpio.parquet"
 CAPA2_TEMP = WORK_TEMP_DIR / "FactIngresosLimpio_temporal.parquet"
 
-CACHE_VERSION_CAPA1 = "ingresos_v24_1"
+CACHE_VERSION_CAPA1 = "ingresos_v24_2"
 
 # El encabezado visible del reporte RMS no coincide con la posición real
 # de las columnas. El orden correcto se confirmó evaluando los tres archivos.
@@ -504,9 +504,16 @@ class HojaExcel:
     fila_inicio: int
     anio_archivo: int
     fecha_modificacion: datetime
+    columnas_reales: tuple[str, ...] = ()
 
     @property
     def rango_datos(self) -> str:
+        if self.columnas_reales:
+            numero, letras = len(self.columnas_reales), ""
+            while numero:
+                numero, resto = divmod(numero - 1, 26)
+                letras = chr(65 + resto) + letras
+            return f"A{self.fila_inicio}:{letras}{self.ultima_fila}"
         return f"A{self.fila_inicio}:{COLUMNA_FINAL_EXCEL}{self.ultima_fila}"
 
     @property
@@ -635,7 +642,7 @@ def obtener_hojas_desde_xlsx(archivo: Path) -> list[tuple[str, int, int]]:
             if cantidad_columnas > TOTAL_COLUMNAS_ORIGEN:
                 print(
                     f"  - Aviso: {nombre_hoja} tiene {cantidad_columnas} columnas; "
-                    f"se procesarán únicamente A:{COLUMNA_FINAL_EXCEL}."
+                    "se comprobará si usa el encabezado alineado o el formato histórico."
                 )
             hojas.append((nombre_hoja, ultima_fila, cantidad_columnas))
         return hojas
@@ -780,6 +787,19 @@ def inspeccionar_fuentes(
             fila_inicio = detectar_fila_inicio(
                 conexion, archivo, nombre_hoja, ultima_fila
             )
+            headers_reales = ()
+            if fila_inicio > 1:
+                filas = leer_filas_xlsx(archivo, nombre_hoja, max_filas=fila_inicio - 1,
+                                       max_columnas=64)
+                headers = filas[fila_inicio - 2]
+                while headers and headers[-1] in (None, ""):
+                    headers.pop()
+                claves = [normalizar_encabezado(c) for c in headers]
+                # Nuevo reporte RMS: encabezado alineado, sin DEP y con SERIE.
+                # El reporte antiguo desplazado sigue usando su orden histórico.
+                if (claves[:4] == ["FECHA INGRESO", "TIENDA", "CODIGO NISSEI", "PROVEEDOR"]
+                        and "SERIE" in claves and "CANTIDAD RECIBIDA" in claves):
+                    headers_reales = tuple(headers)
             hoja = HojaExcel(
                 archivo=archivo,
                 nombre=nombre_hoja,
@@ -787,6 +807,7 @@ def inspeccionar_fuentes(
                 fila_inicio=fila_inicio,
                 anio_archivo=anio,
                 fecha_modificacion=fecha_modificacion,
+                columnas_reales=headers_reales,
             )
             if hoja.filas_datos_esperadas <= 0:
                 print(f"  - Se omite {nombre_hoja}: no contiene datos.")
@@ -812,6 +833,24 @@ def construir_select_hoja(
         f"AS {sql_identificador(nombre)}"
         for nombre in COLUMNAS_INGRESOS
     ]
+    if hoja.columnas_reales:
+        claves = [normalizar_encabezado(c) for c in hoja.columnas_reales]
+        aliases = [f"col_{i}" for i in range(len(claves))]
+        alias_columnas = ", ".join(sql_identificador(c) for c in aliases)
+        expresiones = []
+        for nombre in COLUMNAS_INGRESOS:
+            clave = "SERIE" if nombre == "MODELO CODIGO" else nombre
+            valor = sql_identificador(aliases[claves.index(clave)]) if clave in claves else "NULL"
+            if nombre == "DEP" and "DEP" not in claves and "RUBRO" in claves:
+                # RMS nuevo omite DEP, pero declara su rubro explícitamente.
+                # Solo se usan equivalencias conocidas; no se infiere por producto.
+                rubro = sql_limpiar_texto(sql_identificador(aliases[claves.index("RUBRO")]))
+                casos = " ".join(
+                    f"WHEN {sql_clave(sql_texto(etiqueta))} THEN {sql_texto(codigo)}"
+                    for codigo, etiqueta in DEPARTAMENTO_RUBRO.items()
+                )
+                valor = f"CASE {sql_clave(rubro)} {casos} ELSE NULL END"
+            expresiones.append(f"CAST({valor} AS VARCHAR) AS {sql_identificador(nombre)}")
 
     fecha_proceso_sql = fecha_procesamiento.strftime("%Y-%m-%d %H:%M:%S.%f")
     fecha_mod_sql = hoja.fecha_modificacion.strftime("%Y-%m-%d %H:%M:%S.%f")
@@ -1319,7 +1358,10 @@ def construir_ctes_limpieza() -> str:
     enriquecido AS (
         SELECT
             *,
-            {sql_rubro_departamento('departamento_codigo')} AS rubro,
+            CASE WHEN departamento_codigo IS NULL
+                      AND {sql_clave('rubro_origen')} = 'CAMPING Y DEPORTE'
+                 THEN 'CAMPING Y DEPORTE'
+                 ELSE {sql_rubro_departamento('departamento_codigo')} END AS rubro,
             CASE
                 WHEN cantidad_recibida IS NOT NULL AND precio_sugerido IS NOT NULL
                     THEN TRY_CAST(cantidad_recibida * precio_sugerido AS DECIMAL(20, 4))
@@ -1365,10 +1407,10 @@ def construir_ctes_limpieza() -> str:
           AND precio_sugerido IS NOT NULL
           AND precio_sugerido >= 0
           AND total_ingreso IS NOT NULL
-          AND departamento_codigo IN (
+          AND (departamento_codigo IN (
               '1','2','3','4','5','6','7','8','9','10','11','12','13',
               '14','15','16','17','18','19','20','21','22','23','24','25','26'
-          )
+          ) OR (departamento_codigo IS NULL AND rubro = 'CAMPING Y DEPORTE'))
           AND rubro <> 'N/A'
           AND NOT registro_descartable
     )

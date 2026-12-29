@@ -1,3 +1,4 @@
+import { commercialAdviceCompletion } from '../lib/commercial-ai-fallback.js';
 import {resolveCommercialAiKey} from '../lib/commercial-ai-connection.js';
 export function createIntakeDomain({
   bodyOf, COMMERCIAL_BATCH_MAX_BYTES, COMMERCIAL_BATCH_SOURCES,
@@ -337,7 +338,7 @@ export function createIntakeDomain({
       throw httpError("El consejo IA no corresponde a tu rol.", 403);
     }
     const key = await resolveCommercialAiKey(supabase,jwtSecret());
-    if (!key) throw httpError("El asistente comercial aún no está configurado.", 503);
+    if (!key && !process.env.GEMINI_API_KEY && !process.env.OPENROUTER_API_KEY) throw httpError("El asistente comercial aún no está configurado.", 503);
     const input = bodyOf(event);
     const messages = (Array.isArray(input.messages) ? input.messages : []).slice(-12)
       .filter(row => ["user", "assistant"].includes(row?.role)
@@ -346,25 +347,7 @@ export function createIntakeDomain({
     if (!messages.length) throw httpError("Escribe una consulta para el asistente.", 400);
     const prompt = commercialAssistantMessages(access, input.context, messages);
     if (!prompt) return { answer: "No hay un hallazgo comprobable en la vista actual para este caso.", model: null };
-    const models = [...new Set([
-      process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b",
-      ...(process.env.GROQ_FALLBACK_MODELS || "openai/gpt-oss-20b,qwen/qwen3.8-27b").split(",").map(value => value.trim()).filter(Boolean),
-    ])];
-    for (const model of models) {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST", signal: AbortSignal.timeout(25000),
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, temperature: 0.15, max_tokens: 900, messages: prompt }),
-      });
-      if (response.ok) {
-        const result = await response.json();
-        const answer = result.choices?.[0]?.message?.content?.trim();
-        if (answer) return { answer, model };
-      } else if (![404, 408, 429].includes(response.status) && response.status < 500) {
-        break;
-      }
-    }
-    throw httpError("La IA no está disponible en este momento.", 503);
+    return commercialAdviceCompletion({ prompt, groqKey: key });
   }
 
   async function commercialAssistantTranscribe(event, sessionUser) {

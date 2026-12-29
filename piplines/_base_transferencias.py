@@ -43,7 +43,7 @@ CAPA1_TEMP = WORK_TEMP_DIR / "Fact_Transferencias_temporal.parquet"
 CAPA2_FINAL = WORK_INTERMEDIATE_DIR / "FactTransferenciasLimpio.parquet"
 CAPA2_TEMP = WORK_TEMP_DIR / "FactTransferenciasLimpio_temporal.parquet"
 
-CACHE_VERSION_CAPA1 = "transferencias_v24_1"
+CACHE_VERSION_CAPA1 = "transferencias_v24_2"
 
 # El encabezado original de los Excel está desplazado desde la columna G.
 # La estructura real de los datos es A:S y se asigna de forma explícita.
@@ -559,9 +559,8 @@ def obtener_hojas_desde_xlsx(archivo: Path) -> list[tuple[str, int, int]]:
             if cantidad_columnas > TOTAL_COLUMNAS_ORIGEN:
                 print(
                     f"  - Aviso: {nombre_hoja} tiene {cantidad_columnas} columnas; "
-                    f"se procesarán únicamente A:{COLUMNA_FINAL_EXCEL}."
+                    "se leerá el encabezado completo y se mapearán las columnas por nombre."
                 )
-                cantidad_columnas = TOTAL_COLUMNAS_ORIGEN
             elif cantidad_columnas < TOTAL_COLUMNAS_ORIGEN:
                 print(
                     f"  - Aviso: {nombre_hoja} tiene {cantidad_columnas} columnas "
@@ -635,17 +634,18 @@ def consulta_read_xlsx(archivo: Path, hoja: str, rango: str) -> str:
 
 
 def detectar_encabezado(
-    conexion: duckdb.DuckDBPyConnection, archivo: Path, hoja: str
+    conexion: duckdb.DuckDBPyConnection, archivo: Path, hoja: str,
+    cantidad_columnas: int = TOTAL_COLUMNAS_ORIGEN,
 ) -> tuple[bool, list[str]]:
     """Detecta si la fila 1 es encabezado; devuelve (tiene_enc, headers_reales).
 
     Compara sólo las columnas estables 2-4 (ESTADO, SERIE Y NRO GUIA, TDA ORIGEN)
     para tolerar variaciones en la columna 1 (p. ej. "FECHA TRANSFERNCIA" en lugar
-    de "FECHA"). Lee hasta TOTAL_COLUMNAS_ORIGEN columnas para obtener todos los
+    de "FECHA"). Lee todas las columnas declaradas para obtener todos los
     headers reales disponibles y pasarlos al mapeo por nombre.
     """
     del conexion
-    filas = leer_filas_xlsx(archivo, hoja, max_filas=1, max_columnas=TOTAL_COLUMNAS_ORIGEN)
+    filas = leer_filas_xlsx(archivo, hoja, max_filas=1, max_columnas=cantidad_columnas)
     primera_fila = filas[0] if filas else None
     if not primera_fila or len(primera_fila) < 4:
         raise ValueError(
@@ -692,10 +692,13 @@ def inspeccionar_fuentes(
             raise ValueError(f"El archivo no contiene hojas utilizables: {archivo.name}")
 
         print(f"\n{archivo.name}")
-        for nombre_hoja, ultima_fila, _, col_final_real in hojas_estructura:
+        for nombre_hoja, ultima_fila, cantidad_columnas, col_final_real in hojas_estructura:
             tiene_encabezado, headers_reales = detectar_encabezado(
-                conexion, archivo, nombre_hoja
+                conexion, archivo, nombre_hoja, cantidad_columnas
             )
+            if not tiene_encabezado and cantidad_columnas > TOTAL_COLUMNAS_ORIGEN:
+                # Los archivos antiguos sin encabezado conservan el esquema posicional.
+                col_final_real = COLUMNA_FINAL_EXCEL
             hoja = HojaExcel(
                 archivo=archivo,
                 nombre=nombre_hoja,
@@ -753,6 +756,10 @@ def construir_select_hoja(
         alias_posicionales = [f"col_{i + 1}" for i in range(num_cols)]
         alias_columnas = ", ".join(sql_identificador(a) for a in alias_posicionales)
         mapa = _mapear_columnas_por_nombre(hoja.columnas_reales, COLUMNAS_TRANSFERENCIAS)
+        if mapa.get("MODELO CODIGO") is None:
+            claves = [_clave_encabezado(c) for c in hoja.columnas_reales]
+            if "SERIE" in claves:
+                mapa["MODELO CODIGO"] = claves.index("SERIE")
         encabezados = [normalizar_encabezado(x) for x in hoja.columnas_reales]
         # El exportador RMS 2024–2026 coloca los datos en el orden canónico,
         # pero deja un encabezado antiguo desde la columna G: allí dice

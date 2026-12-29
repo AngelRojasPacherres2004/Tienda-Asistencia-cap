@@ -19,7 +19,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -267,6 +267,52 @@ def activate_baseline(url: str, key: str, payload: dict[str, object]) -> None:
     )
 
 
+def cleanup_monthly_baselines(url: str, key: str) -> int:
+    """Retiene el corte más reciente de cada mes, siempre después de activarlo."""
+    current = load_json_object(url, key, f"{BASE_PREFIX}/current.json")
+    manifests = []
+    for offset in range(0, 100_000, 1000):
+        page = json.loads(request(url, key, "POST", f"/storage/v1/object/list/{BUCKET}",
+                                  payload={"prefix": f"{BASE_PREFIX}/history", "limit": 1000,
+                                           "offset": offset, "sortBy": {"column": "name", "order": "asc"}}))
+        for entry in page:
+            name = entry.get("name", "")
+            if not name.endswith('.json') or '/' in name:
+                continue
+            manifest = load_json_object(url, key, f"{BASE_PREFIX}/history/{name}")
+            identifier = manifest.get('id', '')
+            cutoff = manifest.get('cutoff', '')
+            if not identifier or name != f'{identifier}.json' or date.fromisoformat(cutoff).isoformat() != cutoff:
+                raise PublishLocalError('Respaldo inválido: no se ejecutará la limpieza.')
+            paths = [part['path'] for file in manifest['files'].values() for part in file['parts']]
+            if not paths or any(not path.startswith(f'{BASE_PREFIX}/{identifier}/') or '..' in path for path in paths):
+                raise PublishLocalError('Rutas de respaldo inválidas: no se ejecutará la limpieza.')
+            manifests.append((manifest, paths, f"{BASE_PREFIX}/history/{name}"))
+        if len(page) < 1000:
+            break
+    else:
+        raise PublishLocalError('El historial excede el límite de revisión; no se limpiará parcialmente.')
+    if not current or not any(m['id'] == current.get('id') for m, _, _ in manifests):
+        raise PublishLocalError('No se pudo verificar el respaldo vigente; no se ejecutará la limpieza.')
+    winners = {}
+    for manifest, _, _ in manifests:
+        month = manifest['cutoff'][:7]
+        rank = (manifest['cutoff'], manifest.get('createdAt', ''), manifest['id'])
+        if month not in winners or rank > winners[month][0]:
+            winners[month] = (rank, manifest['id'])
+    retained = {item[1] for item in winners.values()} | {current['id']}
+    protected = {path for manifest, paths, _ in manifests if manifest['id'] in retained for path in paths}
+    removed = 0
+    for manifest, paths, manifest_path in manifests:
+        if manifest['id'] in retained:
+            continue
+        for path in set(paths) - protected:
+            delete_object(url, key, path)
+        delete_object(url, key, manifest_path)
+        removed += 1
+    return removed
+
+
 def output_manifest(periodo: str, cutoff: str) -> dict[str, object]:
     path = SALIDA / periodo / "manifiesto.json"
     try:
@@ -348,6 +394,11 @@ def publish(periodo: str, cutoff: str) -> None:
         STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         audit_path = f"local-publication-audit/{remote_base['id']}.json"
         put_object(url, key, audit_path, json.dumps(state, ensure_ascii=False).encode("utf-8"), upsert=False)
+        try:
+            removed = cleanup_monthly_baselines(url, key)
+            print(f'[RESPALDOS] Un corte por mes; {removed} copias anteriores retiradas.', flush=True)
+        except Exception as error:
+            print(f'[AVISO] Publicación activa. No se completó la limpieza de respaldos: {error}', flush=True)
         print(f"[PUBLICADO] Corte {cutoff} · equipo {owner['computer']} · respaldo {remote_base['id']}")
     finally:
         try:
