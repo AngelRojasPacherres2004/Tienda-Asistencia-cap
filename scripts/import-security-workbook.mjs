@@ -141,7 +141,7 @@ if (!apply) process.exit(0);
 const backupDir = path.resolve('.etl_work');
 await mkdir(backupDir, { recursive: true });
 const backupPath = path.join(backupDir, `security-import-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-await writeFile(backupPath, JSON.stringify({ source: path.resolve(source), traffic: changedImportedDays.flatMap(([key]) => existingByDay.get(key)), incidents: existingIncidents }, null, 2));
+await writeFile(backupPath, JSON.stringify({ source: path.resolve(source), writeDays: writeDays.map(([, item]) => item), traffic: changedImportedDays.flatMap(([key]) => existingByDay.get(key)), incidents: trafficOnly ? [] : existingIncidents }, null, 2));
 console.log(`Backup local: ${backupPath}`);
 const trafficRows = [];
 for (const [, item] of writeDays) {
@@ -155,6 +155,26 @@ for (let offset = 0; offset < trafficRows.length; offset += 500) {
   const { error } = await db.from('trafico_tienda').upsert(trafficRows.slice(offset, offset + 500), { onConflict: 'tienda_id,fecha,rango_hora' });
   if (error) throw new Error(`Tráfico filas ${offset}-${offset + 499}: ${error.message}`);
   if (offset % 5000 === 0) console.log(`Tráfico: ${Math.min(offset + 500, trafficRows.length)}/${trafficRows.length}`);
+}
+
+if (writeDays.length) {
+  const writtenDates = writeDays.map(([, item]) => item.date).sort();
+  const savedTraffic = await fetchAll('trafico_tienda', 'id,tienda_id,fecha,rango_hora,cantidad',
+    query => query.gte('fecha', writtenDates[0]).lte('fecha', writtenDates.at(-1)));
+  const savedByDay = new Map();
+  for (const row of savedTraffic) {
+    const key = `${row.tienda_id}|${row.fecha}`;
+    if (!savedByDay.has(key)) savedByDay.set(key, []);
+    savedByDay.get(key).push(row);
+  }
+  for (const [key, item] of writeDays) {
+    const rows = savedByDay.get(key) || [];
+    if (rows.length !== hours.length || rows.reduce((sum, row) => sum + Number(row.cantidad), 0) !== item.total
+      || !hours.every(hour => rows.some(row => row.rango_hora === `${pad(hour)}:00-${pad(hour + 1)}:00`))) {
+      throw new Error(`Verificación de tráfico fallida: ${key}`);
+    }
+  }
+  console.log(`Tráfico verificado: ${writeDays.length} días por tienda coinciden con el Excel.`);
 }
 
 const brandMap = new Map(existingBrands.map(row => [normalize(row.nombre), row.id]));

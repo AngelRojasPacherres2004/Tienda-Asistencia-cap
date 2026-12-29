@@ -1,3 +1,4 @@
+import TikTokReportTable from '../components/TikTokReportTable';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Upload,ExternalLink,RefreshCw,Video} from 'lucide-react';
 import {api,apiUrl,formatDate} from '../lib/api';
@@ -75,6 +76,12 @@ export default function TikTokAdsReports(){
   const summary=reportMetrics(filtered),visible=filtered.slice((page-1)*20,page*20).map(row=>({...row,videoUrl:links[row.id]?.url||row.videoUrl,
     videoUrls:links[row.id]?.urls||[links[row.id]?.url||row.videoUrl].filter(Boolean)})),pages=Math.max(1,Math.ceil(filtered.length/20));
   const visibleIds=viewLevel==='ads'?visible.map(row=>row.id).join(','):'',reportId=report?.id,reportLevel=report?.level;
+  const galleryGroups=new Map();
+  for(const row of visible){
+    const key=JSON.stringify([row.campaignId||row.campaignName,row.adgroupId||row.adgroupName||row.id]);
+    if(!galleryGroups.has(key))galleryGroups.set(key,[]);
+    (row.videoUrls.length?row.videoUrls:[null]).forEach((url,index)=>galleryGroups.get(key).push({row,url,index}));
+  }
   useEffect(()=>{
     if(!reportId||reportLevel!=='ads'||!visibleIds)return;
     let cancelled=false;setLinkError('');
@@ -145,17 +152,18 @@ export default function TikTokAdsReports(){
       <div className="tiktok-ads__filters"><label className="field"><span>Buscar anuncio, nombre o ID</span><input value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label><label className="field"><span>Estado al exportar</span><select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label></div>
       <div className="tiktok-ads__summary">{[['spend','Gasto del filtro',money],['impressions','Impresiones',number],['clicks','Clics de destino',number],['conversions','Conversiones',number]].map(([k,label,format])=><div key={k}><span>{label}</span><strong>{format(summary[k])}</strong></div>)}</div>
       <p className="tiktok-ads__note">Totales de los {filtered.length} registros filtrados, incluyendo todas las páginas. El estado corresponde al archivo importado y puede haber cambiado en TikTok. — significa no informado; el alcance no se suma.</p>
-      {report.level==='ads'&&viewLevel==='ads'&&<section aria-label="Videos de los anuncios importados" className="tiktok-report__gallery-section">
+      <TikTokReportTable rows={visible} level={viewLevel} summary={summary} count={filtered.length} money={money} number={number} statusLabel={statusLabel} onEnter={enterRow} onDetail={openDetail}/>
+      {report.level==='ads'&&viewLevel==='ads'&&<details className="tiktok-report__gallery-section"><summary>Videos agrupados por grupo de anuncios</summary>
         <h4>Videos de los anuncios · página {page}</h4>
         <p>El archivo de gastos no incluye los videos. Vincula la publicación exacta una sola vez; se conservará para próximas cargas del mismo anuncio.</p>
-        <div className="tiktok-report__gallery">{visible.map(row=><article key={`${report.id}-${row.id}`} className="tiktok-report__video-card">
-          {row.videoUrls.length>0?<div className="tiktok-report__ad-videos">{row.videoUrls.map((url,index)=><div key={url}>{row.videoUrls.length>1&&<p>Video {index+1} de {row.videoUrls.length}</p>}<ImportedVideoPreview url={url}/></div>)}</div>:<div className="tiktok-report__missing-video"><Video size={30}/><span>Video pendiente de vincular</span></div>}
+        <div className="tiktok-report__gallery tiktok-report__gallery--grouped">{[...galleryGroups.values()].flatMap(items=>items.map(({row,url,index},position)=><article key={`${report.id}-${row.id}-${url||'pending'}`} className={`tiktok-report__video-card tiktok-report__video-card--grouped${position===0?' is-group-start':''}${position===items.length-1?' is-group-end':''}`}>
+          <p className="tiktok-report__group-label">{position===0?'Grupo de anuncios':'Continuación del grupo'} · {row.adgroupName||'Sin grupo informado'}{row.videoUrls.length>1&&<small>Video {index+1} de {row.videoUrls.length} del anuncio</small>}</p>
+          {url?<ImportedVideoPreview url={url}/>:<div className="tiktok-report__missing-video"><Video size={30}/><span>Video pendiente de vincular</span></div>}
           <h5>{row.name}</h5><span className={`tiktok-ads__badge ${row.active===true?'is-active':row.active===false?'is-inactive':''}`}>{statusLabel(row)}</span>
-          <dl><div><dt>Gasto del período</dt><dd>{money(row.metrics.spend)}</dd></div><div><dt>Impresiones</dt><dd>{number(row.metrics.impressions)}</dd></div></dl>
+          <dl><div><dt>Gasto del anuncio · período</dt><dd>{money(row.metrics.spend)}</dd></div><div><dt>Impresiones del anuncio</dt><dd>{number(row.metrics.impressions)}</dd></div></dl>
           <button className="button button--ghost" type="button" onClick={()=>openDetail(row)}>{row.videoUrl?'Video y detalle':'Vincular video'}</button>
-        </article>)}</div>
-      </section>}
-      <div className="tiktok-ads__table tiktok-report__table"><table><thead><tr><th>{reportLevels[viewLevel]}</th><th>Estado al exportar</th><th>Gasto real</th><th>Impresiones</th><th>Clics</th><th>Alcance</th><th>{viewLevel==='ads'?'Video / detalle':'Ver nivel siguiente'}</th></tr></thead><tbody>{visible.map(row=><tr key={row.id}><td><strong>{row.name}</strong>{!row.id.startsWith('unassigned')&&<small>ID: {row.id}</small>}{row.derived&&<small>{row.adCount} anuncios{viewLevel==='campaigns'?` · ${row.groupCount} grupos`:''}</small>}{row.adgroupName&&<small>Grupo: {row.adgroupName}</small>}{row.campaignName&&<small>Campaña: {row.campaignName}</small>}</td><td><span className={`tiktok-ads__badge ${row.active===true?'is-active':row.active===false?'is-inactive':''}`}>{statusLabel(row)}</span>{row.delivery&&<small>{row.delivery}</small>}</td><td>{money(row.metrics.spend)}</td><td>{number(row.metrics.impressions)}</td><td>{number(row.metrics.clicks)}</td><td>{number(row.metrics.reach)}</td><td>{row.derived?<button type="button" className="button button--ghost" onClick={()=>enterRow(row)}>{viewLevel==='campaigns'?'Ver grupos de anuncios':'Ver anuncios'}</button>:<>{row.videoUrl&&<img className="tiktok-report__thumb" src={apiUrl(`/marketing/tiktok-cover?id=${row.videoUrl.match(/\/video\/(\d+)/)?.[1]}`)} alt="Video del anuncio" loading="lazy" onError={e=>{e.currentTarget.style.display='none';}}/>}<button className="button button--ghost" type="button" onClick={()=>openDetail(row)}>{row.videoUrl?<Video size={16}/>:null}Ver detalle</button>{row.videoUrl&&<a href={row.videoUrl} target="_blank" rel="noopener noreferrer">Abrir video en TikTok</a>}</>}</td></tr>)}</tbody></table></div>
+        </article>))}</div>
+      </details>}
       {!filtered.length&&<p>No hay registros con estos filtros.</p>}
       <footer className="tiktok-ads__pagination"><span>Página {page} de {pages} · Máximo 20 registros por página</span><div><button className="button button--ghost" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Anterior</button><button className="button button--ghost" disabled={page>=pages} onClick={()=>setPage(p=>p+1)}>Siguiente</button></div></footer>
       <p className="tiktok-ads__note">Fuente: {report.source} · {report.filename} · Cargado: {formatDate(report.importedAt,{hour:'2-digit',minute:'2-digit'})}. Solo se muestra este reporte; no se mezclan cuentas, monedas ni períodos.</p>
